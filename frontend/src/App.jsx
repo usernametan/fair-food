@@ -6,6 +6,7 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import ProviderDashboard from './pages/ProviderDashboard';
 import TakerDashboard from './pages/TakerDashboard';
+import AdminDashboard from './pages/AdminDashboard';
 
 const Navbar = () => {
   const { user, logout, isAuthenticated } = useAuth();
@@ -88,7 +89,7 @@ const AppRoutes = () => {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/provider" element={<ProviderDashboard />} />
       <Route path="/taker" element={<TakerDashboard />} />
-      <Route path="/admin" element={<Placeholder title="System Administration" description="Monitor platform metrics and manage verified users." icon={ShieldCheck} />} />
+      <Route path="/admin" element={<AdminDashboard />} />
     </Routes>
   );
 };

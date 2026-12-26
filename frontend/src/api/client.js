@@ -101,3 +101,9 @@ export const takerApi = {
   confirmPickup: (allocationId) => apiClient.post(`/taker/allocations/${allocationId}/confirm`),
   declineAllocation: (allocationId) => apiClient.post(`/taker/allocations/${allocationId}/decline`),
 };
+
+export const adminApi = {
+  getAnalytics: () => apiClient.get('/admin/analytics'),
+  rerunAllocation: () => apiClient.post('/admin/engine/rerun'),
+  getAuditLogs: () => apiClient.get('/admin/audit-logs'),
+};
