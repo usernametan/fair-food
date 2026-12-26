@@ -2,12 +2,15 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Link, useNavigate } from 'react-router-dom';
 import { LogIn, UserPlus, Utensils, Heart, ShieldCheck, Home, LogOut, User as UserIcon } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { NotificationProvider, useNotifications } from './context/NotificationContext';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import ProviderDashboard from './pages/ProviderDashboard';
 import TakerDashboard from './pages/TakerDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import HomePage from './pages/HomePage';
+import NotificationBell from './components/NotificationBell';
+import ToastContainer from './components/ToastContainer';
 
 const Navbar = () => {
   const { user, logout, isAuthenticated } = useAuth();
@@ -42,6 +45,7 @@ const Navbar = () => {
         <div className="flex gap-4 items-center">
           {isAuthenticated ? (
             <div className="flex items-center gap-4">
+              <NotificationBell />
               <div className="hidden sm:flex flex-col items-end text-xs">
                 <span className="font-bold text-emerald-400 uppercase">{user.role}</span>
                 <span className="text-slate-400">{user.full_name}</span>
@@ -98,19 +102,22 @@ const AppRoutes = () => {
 const App = () => {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <div className="min-h-screen bg-white dark:bg-slate-950 font-sans">
-          <Navbar />
-          <main>
-            <AppRoutes />
-          </main>
-          <footer className="bg-slate-900 text-slate-400 py-8 border-t border-slate-800 text-center">
-            <div className="container mx-auto">
-              <p>&copy; 2026 Fair-Food Redistribution Platform. No food wasted, no hunger left.</p>
-            </div>
-          </footer>
-        </div>
-      </BrowserRouter>
+      <NotificationProvider>
+        <BrowserRouter>
+          <div className="min-h-screen bg-white dark:bg-slate-950 font-sans">
+            <Navbar />
+            <main>
+              <AppRoutes />
+            </main>
+            <footer className="bg-slate-900 text-slate-400 py-8 border-t border-slate-800 text-center">
+              <div className="container mx-auto">
+                <p>&copy; 2026 Fair-Food Redistribution Platform. No food wasted, no hunger left.</p>
+              </div>
+            </footer>
+            <ToastContainer />
+          </div>
+        </BrowserRouter>
+      </NotificationProvider>
     </AuthProvider>
   );
 };
