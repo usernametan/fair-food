@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import logging
@@ -13,7 +14,9 @@ from sqlalchemy.exc import IntegrityError
 
 from config import settings
 from controller.auth_controller import router as auth_router
+from controller.ws_controller import router as ws_router
 from database import init_db_tables
+from service.realtime import realtime_hub
 
 
 def configure_logging() -> logging.Logger:
@@ -31,12 +34,14 @@ logger = configure_logging()
 def create_app(*, init_db: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+        realtime_hub.set_event_loop(asyncio.get_running_loop())
         if init_db:
             init_db_tables()
         logger.info("FAIR-FOOD backend started")
         try:
             yield
         finally:
+            realtime_hub.set_event_loop(None)
             logger.info("FAIR-FOOD backend stopped")
 
     app = FastAPI(
@@ -71,6 +76,7 @@ def create_app(*, init_db: bool = True) -> FastAPI:
         )
 
     app.include_router(auth_router)
+    app.include_router(ws_router)
 
     @app.get("/health", tags=["health"])
     def health_check() -> dict[str, str]:

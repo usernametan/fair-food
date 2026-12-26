@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
+import httpx
 from pydantic import ValidationError
 import pytest
 from sqlalchemy import inspect, text
@@ -31,6 +33,9 @@ from models import (
     UserRole,
 )
 from repo import allocation_repo, batch_repo, engine_repo, user_repo
+from service.notifications import create_notification
+from service.realtime import RealtimeHub, build_safe_event
+from service.routing import estimate_route, haversine_km
 
 
 def test_settings_defaults_and_validation() -> None:
@@ -238,7 +243,76 @@ def test_repository_queries(db_session: Session) -> None:
     assert allocation_repo.sum_taker_reserved_meals(db_session, t.id) == 20
 
 
-def test_health_endpoint(client: TestClient) -> None:
+def test_health_and_websocket_ping(client: TestClient) -> None:
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok"}
+
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text("ping")
+        assert ws.receive_json() == {"event": "pong"}
+
+
+def test_routing_haversine_osrm_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert haversine_km(12.9716, 77.5946, 12.9716, 77.5946) == pytest.approx(0.0, abs=1e-6)
+    est = estimate_route(12.9756, 77.6066, 12.9784, 77.6408, use_osrm=False, speed_kmph=22.0)
+    assert est.source == "haversine"
+    assert 3.0 < est.distance_km < 5.0
+
+    class _OkResp:
+        status_code = 200
+
+        def json(self) -> dict[str, Any]:
+            return {"code": "Ok", "routes": [{"distance": 4500.0, "duration": 720.0}]}
+
+    monkeypatch.setattr(httpx, "get", lambda url, timeout=2.5: _OkResp())
+    osrm_est = estimate_route(12.97, 77.59, 12.98, 77.63, use_osrm=True)
+    assert osrm_est.source == "osrm" and osrm_est.distance_km == 4.5 and osrm_est.eta_minutes == 12.0
+
+    def _boom(url: str, timeout: float = 2.5) -> None:
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(httpx, "get", _boom)
+    fb = estimate_route(12.97, 77.59, 12.98, 77.63, use_osrm=True)
+    assert fb.source == "haversine"
+
+
+@pytest.mark.asyncio
+async def test_realtime_sanitization_and_notifications(
+    db_session: Session, admin_user: User
+) -> None:
+    safe = build_safe_event(
+        "batch.allocated",
+        {
+            "batch_id": 5,
+            "status": "allocated",
+            "priority_score": 92.1,
+            "score_breakdown_json": {"urgency": 98},
+            "pickup_code": "1234",
+        },
+    )
+    assert safe["batch_id"] == 5
+    assert "priority_score" not in safe
+    assert "score_breakdown_json" not in safe
+    assert "pickup_code" not in safe
+
+    hub = RealtimeHub()
+    received: list[dict[str, Any]] = []
+
+    class _WS:
+        async def accept(self) -> None:
+            pass
+
+        async def send_json(self, msg: dict[str, Any]) -> None:
+            received.append(msg)
+
+    await hub.connect(_WS())  # type: ignore[arg-type]
+    await hub.broadcast_event("batch.created", {"batch_id": 9, "weight_urgency": 0.25})
+    assert len(received) == 1
+    assert "weight_urgency" not in received[0]
+
+    notif = create_notification(
+        db_session, user_id=admin_user.id, title="Hi", body="Body", notif_type="info"
+    )
+    db_session.commit()
+    assert notif.id is not None
