@@ -6,12 +6,14 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from database import get_db
-from dtos.auth_dtos import NotificationResponse
+from dtos.auth_dtos import FeedbackResponse, NotificationResponse
 from dtos.provider_dtos import (
     BatchCreateRequest,
     HandoverRequest,
+    NoShowRequest,
     ProviderActionResponse,
     ProviderBatchResponse,
+    ProviderFeedbackRequest,
 )
 from models import User, UserRole
 from security import require_roles
@@ -45,6 +47,30 @@ def verify_handover(
     db: Session = Depends(get_db),
 ) -> ProviderActionResponse:
     return provider_service.provider_verify_handover(db, current_user, allocation_id, payload)
+
+
+@router.post("/allocations/{allocation_id}/no-show", response_model=ProviderActionResponse)
+def report_no_show(
+    allocation_id: int,
+    payload: NoShowRequest,
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> ProviderActionResponse:
+    return provider_service.provider_report_no_show(db, current_user, allocation_id, payload)
+
+
+@router.post(
+    "/allocations/{allocation_id}/feedback",
+    response_model=FeedbackResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_feedback(
+    allocation_id: int,
+    payload: ProviderFeedbackRequest,
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> FeedbackResponse:
+    return provider_service.provider_submit_feedback(db, current_user, allocation_id, payload)
 
 
 @router.get("/notifications", response_model=list[NotificationResponse])

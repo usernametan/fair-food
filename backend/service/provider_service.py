@@ -10,16 +10,27 @@ from sqlalchemy.orm import Session
 
 from config import settings
 from database import utcnow
+from dtos.auth_dtos import FeedbackResponse
 from dtos.provider_dtos import (
     BatchCreateRequest,
     HandoverRequest,
+    NoShowRequest,
     ProviderActionResponse,
     ProviderAssignedAllocation,
     ProviderBatchResponse,
+    ProviderFeedbackRequest,
 )
-from models import Allocation, AllocationStatus, BatchStatus, FoodBatch, ProviderProfile, User
+from models import (
+    Allocation,
+    AllocationStatus,
+    BatchStatus,
+    Feedback,
+    FoodBatch,
+    ProviderProfile,
+    User,
+)
 from repo import allocation_repo, batch_repo, engine_repo, user_repo
-from service.allocator import log_audit, sync_batch_quantity_and_status
+from service.allocator import log_audit, release_and_reallocate, sync_batch_quantity_and_status
 from service.fairness import recalculate_taker_reliability_score, record_fairness_delta
 from service.notifications import create_notification
 from service.realtime import realtime_hub
@@ -312,3 +323,96 @@ def provider_verify_handover(
         remaining_quantity=batch.remaining_quantity,
         message="Handover verified and pickup completed",
     )
+
+
+def provider_report_no_show(
+    db: Session, user: User, allocation_id: int, payload: NoShowRequest
+) -> ProviderActionResponse:
+    provider = _require_provider_profile(db, user)
+    allocation, batch = _require_owned_allocation(db, allocation_id, provider)
+
+    if allocation.status not in (
+        AllocationStatus.awaiting_confirmation,
+        AllocationStatus.confirmed,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot mark no-show for allocation in status '{allocation.status.value}'",
+        )
+
+    rolled = release_and_reallocate(
+        db,
+        allocation.id,
+        new_status=AllocationStatus.no_show,
+        reason=payload.reason,
+        avoidable_failure=payload.avoidable_taker_failure,
+        actor=user,
+        commit=True,
+    )
+    db.refresh(allocation)
+    db.refresh(batch)
+
+    msg = (
+        f"No-show recorded and meals rolled over to {len(rolled)} requester(s)"
+        if rolled
+        else "No-show recorded and meals released back to batch"
+    )
+    return ProviderActionResponse(
+        status="ok",
+        allocation_id=allocation.id,
+        allocation_status=allocation.status,
+        batch_id=batch.id,
+        batch_status=batch.status,
+        remaining_quantity=batch.remaining_quantity,
+        message=msg,
+    )
+
+
+def provider_submit_feedback(
+    db: Session, user: User, allocation_id: int, payload: ProviderFeedbackRequest
+) -> FeedbackResponse:
+    provider = _require_provider_profile(db, user)
+    allocation, _ = _require_owned_allocation(db, allocation_id, provider)
+
+    if allocation.status not in (AllocationStatus.collected, AllocationStatus.no_show):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Feedback can only be submitted after handover or no-show",
+        )
+
+    if engine_repo.get_feedback_by_allocation_and_author(db, allocation.id, user.id) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Feedback has already been submitted for this allocation",
+        )
+
+    fb = engine_repo.create_feedback(
+        db,
+        Feedback(
+            allocation_id=allocation.id,
+            author_id=user.id,
+            target_role="taker",
+            punctuality_rating=payload.punctuality_rating,
+            communication_rating=payload.communication_rating,
+            quantity_matched=payload.quantity_matched,
+            comment=payload.comment,
+            issue_reported=payload.issue_reported,
+        ),
+    )
+
+    taker = user_repo.get_taker_by_id(db, allocation.taker_id)
+    if taker is not None:
+        recalculate_taker_reliability_score(db, taker)
+
+    log_audit(
+        db,
+        action="feedback.provider_submitted",
+        target_type="allocation",
+        target_id=allocation.id,
+        actor=user,
+        reason="Provider rated taker pickup",
+        details={"issue_reported": payload.issue_reported},
+    )
+    db.commit()
+    db.refresh(fb)
+    return FeedbackResponse.model_validate(fb)

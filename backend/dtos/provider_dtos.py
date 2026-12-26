@@ -75,6 +75,19 @@ class HandoverRequest(BaseModel):
     distributed_meals: int | None = Field(default=None, ge=0)
 
 
+class NoShowRequest(BaseModel):
+    reason: str = Field(default="Taker did not arrive for pickup", max_length=500)
+    avoidable_taker_failure: bool = True
+
+
+class ProviderFeedbackRequest(BaseModel):
+    punctuality_rating: int = Field(ge=1, le=5)
+    communication_rating: int = Field(ge=1, le=5)
+    quantity_matched: bool = True
+    comment: str | None = Field(default=None, max_length=1000)
+    issue_reported: bool = False
+
+
 class ProviderActionResponse(BaseModel):
     status: str
     allocation_id: int

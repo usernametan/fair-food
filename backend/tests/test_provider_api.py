@@ -349,3 +349,120 @@ def test_provider_handover_otp_verification_and_lockout(
         row.action for row in engine_repo.list_audit_logs(db_session)
     }
     assert allocation_repo.get_allocation_by_id(db_session, alloc2.id).otp_failed_attempts == 5
+
+
+def test_provider_no_show_rollover_and_pickup_feedback(
+    client: TestClient, db_session: Session
+) -> None:
+    prov, taker1 = _register_provider_and_taker(client)
+    taker2 = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "taker2_api@example.com",
+            "password": "Password123!",
+            "full_name": "Taker Two",
+            "role": "taker",
+            "organization_name": "Moonlight Shelter",
+            "taker_type": "shelter",
+            "latitude": 12.981,
+            "longitude": 77.615,
+            "service_radius_km": 15.0,
+            "max_capacity_meals": 80,
+        },
+    ).json()
+
+    cfg = engine_repo.get_or_create_engine_config(db_session)
+    cfg.split_penalty_k = 100.0
+    db_session.commit()
+
+    p_hdr = {"Authorization": f"Bearer {prov['access_token']}"}
+    now = utcnow()
+    batch_id = client.post(
+        "/api/v1/provider/batches",
+        headers=p_hdr,
+        json={
+            "title": "NoShow Batch",
+            "dietary_type": "veg",
+            "total_quantity": 40,
+            "prepared_at": (now - timedelta(minutes=5)).isoformat(),
+            "pickup_end": (now + timedelta(hours=2)).isoformat(),
+            "pickup_address": "Church Street",
+            "latitude": 12.975,
+            "longitude": 77.605,
+            "safety_confirmed": True,
+        },
+    ).json()["id"]
+
+    t1_id = taker1["user"]["taker_profile"]["id"]
+    t2_id = taker2["user"]["taker_profile"]["id"]
+    batch_repo.create_batch_request(
+        db_session,
+        BatchRequest(
+            batch_id=batch_id,
+            taker_id=t1_id,
+            requested_meals=40,
+            urgency_level=UrgencyLevel.immediate,
+            needed_by=now + timedelta(minutes=30),
+        ),
+    )
+    batch_repo.create_batch_request(
+        db_session,
+        BatchRequest(
+            batch_id=batch_id,
+            taker_id=t2_id,
+            requested_meals=40,
+            urgency_level=UrgencyLevel.soon,
+            needed_by=now + timedelta(hours=1),
+        ),
+    )
+    db_session.commit()
+
+    first_alloc = allocate_batch_requests(db_session, batch_id, now=now)[0]
+    assert first_alloc.taker_id == t1_id
+
+    # Feedback before handover or no-show -> 400
+    assert (
+        client.post(
+            f"/api/v1/provider/allocations/{first_alloc.id}/feedback",
+            headers=p_hdr,
+            json={"punctuality_rating": 5, "communication_rating": 5, "quantity_matched": True},
+        ).status_code
+        == 400
+    )
+
+    # Mark no-show -> rolls over to taker2 and lowers taker1 reliability
+    noshow_resp = client.post(
+        f"/api/v1/provider/allocations/{first_alloc.id}/no-show",
+        headers=p_hdr,
+        json={"reason": "Did not arrive", "avoidable_taker_failure": True},
+    )
+    assert noshow_resp.status_code == 200
+    assert noshow_resp.json()["allocation_status"] == "no_show"
+    assert noshow_resp.json()["remaining_quantity"] == 0
+
+    active = allocation_repo.list_allocations_for_batch(db_session, batch_id, active_only=True)
+    assert len(active) == 1 and active[0].taker_id == t2_id
+
+    # Provider submits feedback on no-show allocation; duplicate returns 409
+    fb_resp = client.post(
+        f"/api/v1/provider/allocations/{first_alloc.id}/feedback",
+        headers=p_hdr,
+        json={
+            "punctuality_rating": 1,
+            "communication_rating": 2,
+            "quantity_matched": False,
+            "comment": "No communication",
+            "issue_reported": True,
+        },
+    )
+    assert fb_resp.status_code == 201 and fb_resp.json()["issue_reported"] is True
+    assert (
+        client.post(
+            f"/api/v1/provider/allocations/{first_alloc.id}/feedback",
+            headers=p_hdr,
+            json={"punctuality_rating": 3, "communication_rating": 3},
+        ).status_code
+        == 409
+    )
+    t1_profile = user_repo.get_taker_by_id(db_session, t1_id)
+    assert t1_profile is not None and t1_profile.reliability_score < 75.0
