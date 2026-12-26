@@ -3,19 +3,25 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import secrets
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from config import settings
 from database import utcnow
 from dtos.provider_dtos import (
     BatchCreateRequest,
+    HandoverRequest,
+    ProviderActionResponse,
     ProviderAssignedAllocation,
     ProviderBatchResponse,
 )
-from models import Allocation, BatchStatus, FoodBatch, ProviderProfile, User
+from models import Allocation, AllocationStatus, BatchStatus, FoodBatch, ProviderProfile, User
 from repo import allocation_repo, batch_repo, engine_repo, user_repo
-from service.allocator import log_audit
+from service.allocator import log_audit, sync_batch_quantity_and_status
+from service.fairness import recalculate_taker_reliability_score, record_fairness_delta
+from service.notifications import create_notification
 from service.realtime import realtime_hub
 
 
@@ -177,3 +183,132 @@ def provider_create_batch(
         "batch.created", {"batch_id": batch.id, "status": batch.status.value}
     )
     return _serialize_provider_batch(db, batch)
+
+
+def provider_verify_handover(
+    db: Session, user: User, allocation_id: int, payload: HandoverRequest
+) -> ProviderActionResponse:
+    provider = _require_provider_profile(db, user)
+    allocation, batch = _require_owned_allocation(db, allocation_id, provider)
+
+    if allocation.status != AllocationStatus.confirmed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Handover requires a confirmed allocation "
+                f"(current status: {allocation.status.value})"
+            ),
+        )
+
+    if allocation.otp_failed_attempts >= settings.MAX_OTP_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Maximum wrong OTP attempts reached for this allocation. Contact admin.",
+        )
+
+    if not secrets.compare_digest(payload.pickup_code.strip(), allocation.pickup_code):
+        allocation.otp_failed_attempts += 1
+        attempts_left = max(0, settings.MAX_OTP_ATTEMPTS - allocation.otp_failed_attempts)
+        if attempts_left == 0:
+            log_audit(
+                db,
+                action="allocation.otp_locked",
+                target_type="allocation",
+                target_id=allocation.id,
+                actor=user,
+                reason="Maximum failed OTP verification attempts exceeded",
+                details={"failed_attempts": allocation.otp_failed_attempts},
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Invalid pickup code. Maximum attempts exceeded; allocation OTP locked.",
+            )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid pickup code ({attempts_left} attempt(s) remaining)",
+        )
+
+    if payload.collected_meals > allocation.allocated_meals:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="collected_meals cannot exceed allocated_meals",
+        )
+
+    distributed_meals = (
+        payload.distributed_meals
+        if payload.distributed_meals is not None
+        else payload.collected_meals
+    )
+    if distributed_meals > payload.collected_meals:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="distributed_meals cannot exceed collected_meals",
+        )
+
+    now = utcnow()
+    allocation.status = AllocationStatus.collected
+    allocation.collected_at = now
+    allocation.collected_meals = payload.collected_meals
+    allocation.distributed_meals = distributed_meals
+
+    provider.completed_donations += 1
+    provider.total_meals_donated += payload.collected_meals
+
+    taker = user_repo.get_taker_by_id(db, allocation.taker_id)
+    if taker is not None:
+        taker.completed_pickups += 1
+        recalculate_taker_reliability_score(db, taker)
+        record_fairness_delta(
+            db,
+            taker.id,
+            meals_received=payload.collected_meals,
+            meals_distributed=distributed_meals,
+            period_date=now.date(),
+        )
+        create_notification(
+            db,
+            user_id=taker.user_id,
+            title="Pickup Completed",
+            body=(
+                f"Handover verified for '{batch.title}': {payload.collected_meals} meals collected. "
+                "Please rate the food quality."
+            ),
+            notif_type="handover_completed",
+        )
+
+    sync_batch_quantity_and_status(db, batch)
+
+    log_audit(
+        db,
+        action="allocation.collected",
+        target_type="allocation",
+        target_id=allocation.id,
+        actor=user,
+        reason="OTP handover verified",
+        details={
+            "batch_id": batch.id,
+            "collected_meals": payload.collected_meals,
+            "distributed_meals": distributed_meals,
+        },
+    )
+    db.commit()
+
+    realtime_hub.publish_sync(
+        "allocation.updated",
+        {
+            "batch_id": batch.id,
+            "allocation_id": allocation.id,
+            "status": allocation.status.value,
+        },
+    )
+    return ProviderActionResponse(
+        status="ok",
+        allocation_id=allocation.id,
+        allocation_status=allocation.status,
+        batch_id=batch.id,
+        batch_status=batch.status,
+        remaining_quantity=batch.remaining_quantity,
+        message="Handover verified and pickup completed",
+    )

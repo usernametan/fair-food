@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from database import utcnow
-from models import BatchRequest, UrgencyLevel
-from repo import batch_repo
+from models import AllocationStatus, BatchRequest, UrgencyLevel
+from repo import allocation_repo, batch_repo, engine_repo, user_repo
 from service.allocator import allocate_batch_requests
 from service.notifications import create_notification
 from tests.conftest import FORBIDDEN_ENGINE_KEYS, collect_keys
@@ -187,3 +187,165 @@ def test_provider_batch_validation_rbac_and_privacy(
     db_session.commit()
     notifs = client.get("/api/v1/provider/notifications", headers=p_hdr)
     assert notifs.status_code == 200 and len(notifs.json()) >= 1
+
+
+def test_provider_handover_otp_verification_and_lockout(
+    client: TestClient, db_session: Session
+) -> None:
+    prov, taker = _register_provider_and_taker(client)
+    other_prov = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "other_prov@example.com",
+            "password": "Password123!",
+            "full_name": "Other Chef",
+            "role": "provider",
+            "organization_name": "Other Bistro",
+            "latitude": 12.975,
+            "longitude": 77.605,
+        },
+    ).json()
+
+    p_hdr = {"Authorization": f"Bearer {prov['access_token']}"}
+    other_hdr = {"Authorization": f"Bearer {other_prov['access_token']}"}
+    now = utcnow()
+
+    batch_id = client.post(
+        "/api/v1/provider/batches",
+        headers=p_hdr,
+        json={
+            "title": "Handover Batch",
+            "dietary_type": "veg",
+            "total_quantity": 30,
+            "prepared_at": (now - timedelta(minutes=5)).isoformat(),
+            "pickup_end": (now + timedelta(hours=2)).isoformat(),
+            "pickup_address": "Church Street",
+            "latitude": 12.975,
+            "longitude": 77.605,
+            "safety_confirmed": True,
+        },
+    ).json()["id"]
+
+    batch_repo.create_batch_request(
+        db_session,
+        BatchRequest(
+            batch_id=batch_id,
+            taker_id=taker["user"]["taker_profile"]["id"],
+            requested_meals=30,
+            urgency_level=UrgencyLevel.immediate,
+            needed_by=now + timedelta(hours=1),
+        ),
+    )
+    db_session.commit()
+    alloc = allocate_batch_requests(db_session, batch_id, now=now)[0]
+
+    # Unconfirmed allocation cannot be handed over
+    assert (
+        client.post(
+            f"/api/v1/provider/allocations/{alloc.id}/handover",
+            headers=p_hdr,
+            json={"pickup_code": alloc.pickup_code, "collected_meals": 30},
+        ).status_code
+        == 400
+    )
+
+    alloc.status = AllocationStatus.confirmed
+    alloc.confirmed_at = now
+    db_session.commit()
+
+    # Non-owner provider gets 403
+    assert (
+        client.post(
+            f"/api/v1/provider/allocations/{alloc.id}/handover",
+            headers=other_hdr,
+            json={"pickup_code": alloc.pickup_code, "collected_meals": 30},
+        ).status_code
+        == 403
+    )
+
+    # collected_meals > allocated_meals -> 400
+    assert (
+        client.post(
+            f"/api/v1/provider/allocations/{alloc.id}/handover",
+            headers=p_hdr,
+            json={"pickup_code": alloc.pickup_code, "collected_meals": 35},
+        ).status_code
+        == 400
+    )
+
+    # Valid OTP handover completes batch & updates stats
+    ok = client.post(
+        f"/api/v1/provider/allocations/{alloc.id}/handover",
+        headers=p_hdr,
+        json={"pickup_code": alloc.pickup_code, "collected_meals": 30, "distributed_meals": 28},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["allocation_status"] == "collected"
+    assert ok.json()["batch_status"] == "completed"
+    prov_profile = user_repo.get_provider_by_user_id(db_session, prov["user"]["id"])
+    assert prov_profile is not None and prov_profile.completed_donations == 1
+    assert prov_profile.total_meals_donated == 30
+
+    # Second batch to test 5-attempt OTP brute-force lockout (400 x 4 -> 429)
+    batch2_id = client.post(
+        "/api/v1/provider/batches",
+        headers=p_hdr,
+        json={
+            "title": "Lockout Batch",
+            "dietary_type": "veg",
+            "total_quantity": 20,
+            "prepared_at": (now - timedelta(minutes=5)).isoformat(),
+            "pickup_end": (now + timedelta(hours=2)).isoformat(),
+            "pickup_address": "Church Street",
+            "latitude": 12.975,
+            "longitude": 77.605,
+            "safety_confirmed": True,
+        },
+    ).json()["id"]
+    batch_repo.create_batch_request(
+        db_session,
+        BatchRequest(
+            batch_id=batch2_id,
+            taker_id=taker["user"]["taker_profile"]["id"],
+            requested_meals=20,
+            urgency_level=UrgencyLevel.immediate,
+            needed_by=now + timedelta(hours=1),
+        ),
+    )
+    db_session.commit()
+    alloc2 = allocate_batch_requests(db_session, batch2_id, now=now)[0]
+    alloc2.status = AllocationStatus.confirmed
+    db_session.commit()
+
+    wrong_otp = "0000" if alloc2.pickup_code != "0000" else "9999"
+    for _ in range(4):
+        assert (
+            client.post(
+                f"/api/v1/provider/allocations/{alloc2.id}/handover",
+                headers=p_hdr,
+                json={"pickup_code": wrong_otp, "collected_meals": 20},
+            ).status_code
+            == 400
+        )
+
+    assert (
+        client.post(
+            f"/api/v1/provider/allocations/{alloc2.id}/handover",
+            headers=p_hdr,
+            json={"pickup_code": wrong_otp, "collected_meals": 20},
+        ).status_code
+        == 429
+    )
+    # Locked even if real OTP is supplied afterwards
+    assert (
+        client.post(
+            f"/api/v1/provider/allocations/{alloc2.id}/handover",
+            headers=p_hdr,
+            json={"pickup_code": alloc2.pickup_code, "collected_meals": 20},
+        ).status_code
+        == 429
+    )
+    assert "allocation.otp_locked" in {
+        row.action for row in engine_repo.list_audit_logs(db_session)
+    }
+    assert allocation_repo.get_allocation_by_id(db_session, alloc2.id).otp_failed_attempts == 5

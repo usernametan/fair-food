@@ -7,7 +7,12 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from dtos.auth_dtos import NotificationResponse
-from dtos.provider_dtos import BatchCreateRequest, ProviderBatchResponse
+from dtos.provider_dtos import (
+    BatchCreateRequest,
+    HandoverRequest,
+    ProviderActionResponse,
+    ProviderBatchResponse,
+)
 from models import User, UserRole
 from security import require_roles
 from service import notifications, provider_service
@@ -30,6 +35,16 @@ def create_batch(
     db: Session = Depends(get_db),
 ) -> ProviderBatchResponse:
     return provider_service.provider_create_batch(db, current_user, payload)
+
+
+@router.post("/allocations/{allocation_id}/handover", response_model=ProviderActionResponse)
+def verify_handover(
+    allocation_id: int,
+    payload: HandoverRequest,
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> ProviderActionResponse:
+    return provider_service.provider_verify_handover(db, current_user, allocation_id, payload)
 
 
 @router.get("/notifications", response_model=list[NotificationResponse])

@@ -67,3 +67,19 @@ class ProviderBatchResponse(BaseModel):
     created_at: datetime
     request_count: int
     assigned_allocations: list[ProviderAssignedAllocation] = Field(default_factory=list)
+
+
+class HandoverRequest(BaseModel):
+    pickup_code: str = Field(min_length=4, max_length=8)
+    collected_meals: int = Field(gt=0)
+    distributed_meals: int | None = Field(default=None, ge=0)
+
+
+class ProviderActionResponse(BaseModel):
+    status: str
+    allocation_id: int
+    allocation_status: AllocationStatus
+    batch_id: int
+    batch_status: BatchStatus
+    remaining_quantity: int
+    message: str
