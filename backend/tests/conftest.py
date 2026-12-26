@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from database import create_db_engine, get_db, init_db_tables
 from main import create_app
-from models import EngineConfig
+from models import EngineConfig, User, UserRole
+from security import hash_password
 
 FORBIDDEN_ENGINE_KEYS = {
     "priority_score",
@@ -73,3 +74,18 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
     app.dependency_overrides[get_db] = _override_get_db
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture()
+def admin_user(db_session: Session) -> User:
+    user = User(
+        email="admin@fairfood.org",
+        password_hash=hash_password("AdminPass123!"),
+        full_name="System Admin",
+        role=UserRole.admin,
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    return user

@@ -1,0 +1,1 @@
+"""Role-isolated Pydantic DTOs."""
