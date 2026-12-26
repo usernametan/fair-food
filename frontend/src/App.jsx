@@ -7,6 +7,7 @@ import RegisterPage from './pages/RegisterPage';
 import ProviderDashboard from './pages/ProviderDashboard';
 import TakerDashboard from './pages/TakerDashboard';
 import AdminDashboard from './pages/AdminDashboard';
+import HomePage from './pages/HomePage';
 
 const Navbar = () => {
   const { user, logout, isAuthenticated } = useAuth();
@@ -84,7 +85,7 @@ const Placeholder = ({ title, description, icon: Icon }) => (
 const AppRoutes = () => {
   return (
     <Routes>
-      <Route path="/" element={<Placeholder title="Welcome to Fair-Food" description="Connecting surplus food providers with local NGOs and shelters through intelligent optimization." icon={Home} />} />
+      <Route path="/" element={<HomePage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/provider" element={<ProviderDashboard />} />
