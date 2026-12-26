@@ -1,7 +1,29 @@
-"""Unit tests for the OR-Tools CP-SAT constrained allocation optimizer."""
+"""Unit tests for the OR-Tools CP-SAT optimizer and batch allocation orchestrator."""
 
 from __future__ import annotations
 
+from datetime import timedelta
+
+from sqlalchemy.orm import Session
+
+from database import utcnow
+from models import (
+    BatchRequest,
+    BatchStatus,
+    DietaryType,
+    FoodBatch,
+    ProviderProfile,
+    ProviderType,
+    RequestStatus,
+    TakerProfile,
+    TakerType,
+    UrgencyLevel,
+    User,
+    UserRole,
+)
+from repo import engine_repo
+from security import hash_password
+from service.allocator import allocate_batch_requests
 from service.optimizer import OptimizerCandidate, solve_allocation
 
 
@@ -113,3 +135,131 @@ def test_optimizer_favors_underserved_fairness_debt_on_tie() -> None:
     assert res.scenario == "single"
     assert len(res.selections) == 1
     assert res.selections[0].taker_id == 20
+
+
+def _seed_allocator_actors(db_session: Session):
+    p_u = User(
+        email="p_alloc@example.com",
+        password_hash=hash_password("Pass1234!"),
+        full_name="P",
+        role=UserRole.provider,
+    )
+    t1_u = User(
+        email="t1_alloc@example.com",
+        password_hash=hash_password("Pass1234!"),
+        full_name="T1",
+        role=UserRole.taker,
+    )
+    t2_u = User(
+        email="t2_alloc@example.com",
+        password_hash=hash_password("Pass1234!"),
+        full_name="T2",
+        role=UserRole.taker,
+    )
+    db_session.add_all([p_u, t1_u, t2_u])
+    db_session.flush()
+
+    prov = ProviderProfile(
+        user_id=p_u.id,
+        organization_name="Hotel A",
+        provider_type=ProviderType.hotel,
+        latitude=12.975,
+        longitude=77.605,
+    )
+    t1 = TakerProfile(
+        user_id=t1_u.id,
+        organization_name="NGO Alpha",
+        taker_type=TakerType.ngo,
+        latitude=12.976,
+        longitude=77.606,
+        max_capacity_meals=60,
+    )
+    t2 = TakerProfile(
+        user_id=t2_u.id,
+        organization_name="NGO Beta",
+        taker_type=TakerType.shelter,
+        latitude=12.978,
+        longitude=77.608,
+        max_capacity_meals=60,
+    )
+    db_session.add_all([prov, t1, t2])
+    db_session.commit()
+    return prov, t1, t2
+
+
+def test_allocator_unallocated_and_single_allocation(db_session: Session) -> None:
+    now = utcnow()
+    config = engine_repo.get_or_create_engine_config(db_session)
+    config.split_penalty_k = 100.0
+    db_session.commit()
+
+    prov, t1, t2 = _seed_allocator_actors(db_session)
+
+    empty_batch = FoodBatch(
+        provider_id=prov.id,
+        title="Empty Window Batch",
+        dietary_type=DietaryType.veg,
+        total_quantity=30,
+        remaining_quantity=30,
+        prepared_at=now - timedelta(minutes=20),
+        pickup_end=now + timedelta(hours=2),
+        request_window_ends_at=now - timedelta(minutes=1),
+        pickup_address="Road 1",
+        latitude=12.975,
+        longitude=77.605,
+        safety_confirmed=True,
+    )
+    db_session.add(empty_batch)
+    db_session.commit()
+
+    none_allocs = allocate_batch_requests(db_session, empty_batch.id, now=now)
+    assert none_allocs == []
+    db_session.refresh(empty_batch)
+    assert empty_batch.status == BatchStatus.unallocated and empty_batch.remaining_quantity == 30
+
+    batch2 = FoodBatch(
+        provider_id=prov.id,
+        title="Allocated Batch",
+        dietary_type=DietaryType.veg,
+        total_quantity=50,
+        remaining_quantity=50,
+        prepared_at=now - timedelta(minutes=15),
+        pickup_end=now + timedelta(hours=2),
+        request_window_ends_at=now - timedelta(seconds=10),
+        pickup_address="Road 2",
+        latitude=12.975,
+        longitude=77.605,
+        safety_confirmed=True,
+    )
+    db_session.add(batch2)
+    db_session.flush()
+
+    req1 = BatchRequest(
+        batch_id=batch2.id,
+        taker_id=t1.id,
+        requested_meals=50,
+        urgency_level=UrgencyLevel.immediate,
+        needed_by=now + timedelta(minutes=30),
+    )
+    req2 = BatchRequest(
+        batch_id=batch2.id,
+        taker_id=t2.id,
+        requested_meals=50,
+        urgency_level=UrgencyLevel.soon,
+        needed_by=now + timedelta(hours=1),
+    )
+    db_session.add_all([req1, req2])
+    db_session.commit()
+
+    allocs = allocate_batch_requests(db_session, batch2.id, now=now)
+    assert len(allocs) == 1
+    assert allocs[0].taker_id == t1.id
+    assert allocs[0].allocated_meals == 50
+    assert len(allocs[0].pickup_code) == 4
+    db_session.refresh(batch2)
+    db_session.refresh(req1)
+    db_session.refresh(req2)
+    assert batch2.status == BatchStatus.allocated and batch2.remaining_quantity == 0
+    assert req1.status == RequestStatus.allocated and req2.status == RequestStatus.not_selected
+    audit_actions = {row.action for row in engine_repo.list_audit_logs(db_session)}
+    assert "batch.unallocated" in audit_actions and "batch.allocated" in audit_actions
