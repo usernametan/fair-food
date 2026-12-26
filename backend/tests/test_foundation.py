@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+import time
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -15,12 +16,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from config import Settings
-from database import create_db_engine, init_db_tables, utcnow
+from database import create_db_engine, get_db, init_db_tables, utcnow
 from main import create_app
 from models import (
     Allocation,
     AllocationStatus,
     BatchRequest,
+    BatchStatus,
     DietaryType,
     EngineConfig,
     FoodBatch,
@@ -36,6 +38,7 @@ from repo import allocation_repo, batch_repo, engine_repo, user_repo
 from service.notifications import create_notification
 from service.realtime import RealtimeHub, build_safe_event
 from service.routing import estimate_route, haversine_km
+from service.scheduler import run_scheduler_tick
 
 
 def test_settings_defaults_and_validation() -> None:
@@ -316,3 +319,126 @@ async def test_realtime_sanitization_and_notifications(
     )
     db_session.commit()
     assert notif.id is not None
+
+
+def test_scheduler_tick_and_live_background_loop(tmp_path: Path) -> None:
+    db_file = tmp_path / "sched.db"
+    engine = create_db_engine(f"sqlite:///{db_file.as_posix()}")
+    init_db_tables(engine)
+    TestSession = sessionmaker(
+        bind=engine, autoflush=False, autocommit=False, expire_on_commit=False
+    )
+
+    try:
+        with TestSession() as db:
+            db.add(EngineConfig(id=1))
+            p_u = user_repo.create_user(
+                db, User(email="ps@example.com", password_hash="h", full_name="P", role=UserRole.provider)
+            )
+            t_u = user_repo.create_user(
+                db, User(email="ts@example.com", password_hash="h", full_name="T", role=UserRole.taker)
+            )
+            p = user_repo.create_provider_profile(
+                db,
+                ProviderProfile(
+                    user_id=p_u.id,
+                    organization_name="Hotel S",
+                    provider_type=ProviderType.hotel,
+                    latitude=12.975,
+                    longitude=77.605,
+                ),
+            )
+            t = user_repo.create_taker_profile(
+                db,
+                TakerProfile(
+                    user_id=t_u.id,
+                    organization_name="NGO S",
+                    taker_type=TakerType.ngo,
+                    latitude=12.976,
+                    longitude=77.606,
+                    max_capacity_meals=80,
+                ),
+            )
+            now = utcnow()
+            past_batch = batch_repo.create_batch(
+                db,
+                FoodBatch(
+                    provider_id=p.id,
+                    title="Past Pickup Batch",
+                    dietary_type=DietaryType.veg,
+                    total_quantity=20,
+                    remaining_quantity=20,
+                    prepared_at=now - timedelta(hours=3),
+                    pickup_end=now - timedelta(minutes=5),
+                    request_window_ends_at=now - timedelta(hours=2),
+                    pickup_address="MG Road",
+                    latitude=12.975,
+                    longitude=77.605,
+                    safety_confirmed=True,
+                ),
+            )
+            db.commit()
+            tick = run_scheduler_tick(db, now=now)
+            assert tick["batches_processed"] == 1
+            assert tick["batches_expired"] == 1
+            db.refresh(past_batch)
+            assert past_batch.status == BatchStatus.expired
+
+            live_batch = batch_repo.create_batch(
+                db,
+                FoodBatch(
+                    provider_id=p.id,
+                    title="Live Loop Batch",
+                    dietary_type=DietaryType.veg,
+                    total_quantity=40,
+                    remaining_quantity=40,
+                    prepared_at=now - timedelta(minutes=15),
+                    pickup_end=now + timedelta(hours=2),
+                    request_window_ends_at=now - timedelta(seconds=5),
+                    pickup_address="MG Road",
+                    latitude=12.975,
+                    longitude=77.605,
+                    safety_confirmed=True,
+                ),
+            )
+            batch_repo.create_batch_request(
+                db,
+                BatchRequest(
+                    batch_id=live_batch.id,
+                    taker_id=t.id,
+                    requested_meals=40,
+                    urgency_level=UrgencyLevel.immediate,
+                    needed_by=now + timedelta(hours=1),
+                ),
+            )
+            db.commit()
+            live_batch_id = live_batch.id
+
+        app = create_app(
+            init_db=False,
+            enable_scheduler=True,
+            scheduler_interval_seconds=0.1,
+            session_factory=TestSession,
+        )
+
+        def _override():
+            with TestSession() as db:
+                yield db
+
+        app.dependency_overrides[get_db] = _override
+
+        with TestClient(app):
+            allocated = False
+            for _ in range(25):
+                time.sleep(0.1)
+                with TestSession() as db:
+                    refreshed = batch_repo.get_batch_by_id(db, live_batch_id)
+                    if refreshed is not None and refreshed.status in (
+                        BatchStatus.allocated,
+                        BatchStatus.partially_allocated,
+                    ):
+                        allocated = True
+                        break
+            assert allocated is True
+    finally:
+        engine.dispose()

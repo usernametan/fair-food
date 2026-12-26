@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 import logging
 
@@ -11,12 +11,14 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from config import settings
 from controller.auth_controller import router as auth_router
 from controller.ws_controller import router as ws_router
-from database import init_db_tables
+from database import SessionLocal, init_db_tables
 from service.realtime import realtime_hub
+from service.scheduler import scheduler_loop
 
 
 def configure_logging() -> logging.Logger:
@@ -31,16 +33,47 @@ def configure_logging() -> logging.Logger:
 logger = configure_logging()
 
 
-def create_app(*, init_db: bool = True) -> FastAPI:
+def create_app(
+    *,
+    init_db: bool = True,
+    enable_scheduler: bool | None = None,
+    scheduler_interval_seconds: float | None = None,
+    session_factory: Callable[[], Session] | None = None,
+) -> FastAPI:
+    should_run_scheduler = (
+        settings.RUN_SCHEDULER if enable_scheduler is None else enable_scheduler
+    )
+    interval = (
+        float(settings.SCHEDULER_INTERVAL_SECONDS)
+        if scheduler_interval_seconds is None
+        else float(scheduler_interval_seconds)
+    )
+    sf = session_factory or SessionLocal
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         realtime_hub.set_event_loop(asyncio.get_running_loop())
         if init_db:
             init_db_tables()
+
+        stop_event = asyncio.Event()
+        scheduler_task: asyncio.Task[None] | None = None
+        if should_run_scheduler:
+            scheduler_task = asyncio.create_task(
+                scheduler_loop(sf, max(0.05, interval), stop_event)
+            )
+
         logger.info("FAIR-FOOD backend started")
         try:
             yield
         finally:
+            stop_event.set()
+            if scheduler_task is not None:
+                scheduler_task.cancel()
+                try:
+                    await scheduler_task
+                except asyncio.CancelledError:
+                    pass
             realtime_hub.set_event_loop(None)
             logger.info("FAIR-FOOD backend stopped")
 

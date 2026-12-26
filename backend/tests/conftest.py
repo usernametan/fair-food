@@ -66,7 +66,7 @@ def db_session(tmp_path: Path) -> Generator[Session, None, None]:
 
 @pytest.fixture()
 def client(db_session: Session) -> Generator[TestClient, None, None]:
-    app = create_app(init_db=False)
+    app = create_app(init_db=False, enable_scheduler=False)
 
     def _override_get_db() -> Generator[Session, None, None]:
         yield db_session
