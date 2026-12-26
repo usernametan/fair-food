@@ -1,0 +1,92 @@
+"""SQLAlchemy 2.0 engine, session factory, Base, and PostgreSQL/SQLite portability helpers."""
+
+from __future__ import annotations
+
+from collections.abc import Generator
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import DateTime, Select, create_engine, event
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.types import TypeDecorator
+
+from config import settings
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """Stores timezone-aware UTC datetimes cleanly in both SQLite and PostgreSQL."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def process_result_value(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _configure_sqlite(dbapi_connection: Any, _connection_record: Any) -> None:
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA foreign_keys=ON")
+    finally:
+        cursor.close()
+
+
+def create_db_engine(database_url: str | None = None) -> Engine:
+    url = database_url or settings.DATABASE_URL
+    is_sqlite = url.startswith("sqlite")
+    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    db_engine = create_engine(
+        url,
+        connect_args=connect_args,
+        future=True,
+        pool_pre_ping=not is_sqlite,
+    )
+    if is_sqlite:
+        event.listen(db_engine, "connect", _configure_sqlite)
+    return db_engine
+
+
+engine = create_db_engine()
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def init_db_tables(target_engine: Engine | None = None) -> None:
+    """Create all registered SQLAlchemy tables on the target engine."""
+    Base.metadata.create_all(bind=target_engine or engine)
+
+
+def get_db() -> Generator[Session, None, None]:
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def with_row_lock(stmt: Select[Any], db: Session) -> Select[Any]:
+    """Apply SELECT ... FOR UPDATE on dialects that support it (e.g. PostgreSQL)."""
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name != "sqlite":
+        return stmt.with_for_update()
+    return stmt

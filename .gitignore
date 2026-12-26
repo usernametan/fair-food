@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv
+.venv/
+venv/
+dist/
+build/
+
+# Environment & secrets
+.env
+backend/.env
+
+# Local SQLite databases
+fairfood.db
+fairfood.db-shm
+fairfood.db-wal
+backend/fairfood.db
+backend/fairfood.db-shm
+backend/fairfood.db-wal
+*.db
+*.db-shm
+*.db-wal
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
