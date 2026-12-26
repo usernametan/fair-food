@@ -1,0 +1,50 @@
+# FAIR-FOOD pgBackRest Configuration Template (PITR & Continuous WAL Archiving)
+# Owner: Person A (database/infra/)
+# Copy to /etc/pgbackrest/pgbackrest.conf (mode 0640, owner postgres:postgres).
+# NEVER commit real cloud bucket keys or passphrases to git.
+
+[global]
+repo1-type=s3
+repo1-path=/fairfood-pgbackrest
+repo1-s3-region=ap-south-1
+repo1-s3-endpoint=s3.ap-south-1.amazonaws.com
+repo1-s3-bucket=replace-with-your-backup-bucket
+# Inject repo1-s3-key and repo1-s3-key-secret via environment / IAM role
+
+# Retention policy: 4 weekly full backups + daily differentials for rapid PITR
+repo1-retention-full=4
+repo1-retention-diff=14
+repo1-cipher-type=aes-256-cbc
+# Inject PGBACKREST_REPO1_CIPHER_PASS via secret manager
+
+compress-type=lz4
+compress-level=3
+process-max=2
+start-fast=y
+stop-auto=y
+log-level-console=info
+log-level-file=detail
+log-path=/var/log/pgbackrest
+
+[global:archive-push]
+compress-level=3
+archive-async=y
+spool-path=/var/spool/pgbackrest
+
+[fairfood-prod]
+pg1-path=/var/lib/postgresql/data
+pg1-port=5432
+pg1-user=postgres
+
+# Example PostgreSQL settings to enable continuous WAL archiving:
+#   archive_mode = on
+#   archive_command = 'pgbackrest --stanza=fairfood-prod archive-push %p'
+#
+# Recommended cron schedule (UTC):
+#   0 2 * * 0  pgbackrest --stanza=fairfood-prod --type=full backup
+#   0 2 * * 1-6 pgbackrest --stanza=fairfood-prod --type=diff backup
+#   0 4 * * *  pgbackrest --stanza=fairfood-prod check
+#
+# Example Point-in-Time Recovery (PITR) restore command:
+#   pgbackrest --stanza=fairfood-prod --type=time \
+#     --target="2026-12-26 18:30:00+00" --target-action=promote restore

@@ -1,0 +1,112 @@
+name: fairfood-database-prod
+
+# Production-shaped overlay: Primary Postgres + PostGIS, Streaming Read Replica,
+# PgBouncer transaction pooler, and Redis 7 on an isolated internal network.
+# Usage:
+#   docker compose -f database/infra/docker-compose.yml \
+#                  -f database/infra/docker-compose.prod.yml up -d
+
+services:
+  postgres:
+    ports: !reset []
+    networks:
+      - fairfood_db_net
+    volumes:
+      - fairfood_pgdata:/var/lib/postgresql/data
+      - ./init/01_extensions.sql:/docker-entrypoint-initdb.d/01_extensions.sql:ro
+      - ./postgresql.conf.snippet:/etc/postgresql/conf.d/fairfood.conf:ro
+    command:
+      - "postgres"
+      - "-c"
+      - "config_file=/etc/postgresql/postgresql.conf"
+      - "-c"
+      - "include=/etc/postgresql/conf.d/fairfood.conf"
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 4G
+        reservations:
+          memory: 2G
+
+  postgres-replica:
+    image: postgis/postgis:16-3.4
+    container_name: fairfood-postgres-replica
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - fairfood_db_net
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fairfood_admin}
+      PGPASSWORD: ${REPLICATION_PASSWORD:?Set REPLICATION_PASSWORD in .env}
+      TZ: UTC
+    volumes:
+      - fairfood_pgdata_replica:/var/lib/postgresql/data
+    entrypoint:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then
+          rm -rf /var/lib/postgresql/data/*
+          pg_basebackup -h postgres -p 5432 -U "${REPLICATION_USER:-replicator}" \
+            -D /var/lib/postgresql/data -Fp -Xs -P -R
+          chmod 0700 /var/lib/postgresql/data
+        fi
+        exec docker-entrypoint.sh postgres -c hot_standby=on -c timezone=UTC
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fairfood_admin} -d ${POSTGRES_DB:-fairfood}"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+
+  pgbouncer:
+    image: edoburu/pgbouncer:1.22.1-p0
+    container_name: fairfood-pgbouncer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - fairfood_db_net
+    ports:
+      - "127.0.0.1:${PGBOUNCER_PORT:-6432}:6432"
+    volumes:
+      - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ${PGBOUNCER_USERLIST_PATH:-./pgbouncer/userlist.txt}:/etc/pgbouncer/userlist.txt:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 6432"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    ports: !reset []
+    networks:
+      - fairfood_db_net
+    command:
+      - "redis-server"
+      - "--appendonly"
+      - "yes"
+      - "--requirepass"
+      - "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"
+      - "--maxmemory"
+      - "512mb"
+      - "--maxmemory-policy"
+      - "volatile-lru"
+
+volumes:
+  fairfood_pgdata_replica:
+    name: fairfood_pgdata_replica
+
+networks:
+  fairfood_db_net:
+    name: fairfood_db_net
+    internal: true
