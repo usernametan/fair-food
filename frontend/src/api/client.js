@@ -93,3 +93,11 @@ export const providerApi = {
   createBatch: (data) => apiClient.post('/provider/batches', data),
   verifyPickup: (batchId, otp) => apiClient.post(`/provider/batches/${batchId}/verify-otp`, { otp }),
 };
+
+export const takerApi = {
+  getAvailableAllocations: () => apiClient.get('/taker/allocations/available'),
+  getMyClaims: () => apiClient.get('/taker/allocations/my-claims'),
+  requestBatch: (batchId) => apiClient.post(`/taker/allocations/${batchId}/request`),
+  confirmPickup: (allocationId) => apiClient.post(`/taker/allocations/${allocationId}/confirm`),
+  declineAllocation: (allocationId) => apiClient.post(`/taker/allocations/${allocationId}/decline`),
+};

@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import ProviderDashboard from './pages/ProviderDashboard';
+import TakerDashboard from './pages/TakerDashboard';
 
 const Navbar = () => {
   const { user, logout, isAuthenticated } = useAuth();
@@ -86,7 +87,7 @@ const AppRoutes = () => {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/provider" element={<ProviderDashboard />} />
-      <Route path="/taker" element={<Placeholder title="Taker Dashboard" description="View available food batches and submit requests." icon={Heart} />} />
+      <Route path="/taker" element={<TakerDashboard />} />
       <Route path="/admin" element={<Placeholder title="System Administration" description="Monitor platform metrics and manage verified users." icon={ShieldCheck} />} />
     </Routes>
   );
