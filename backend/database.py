@@ -72,7 +72,9 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expi
 
 
 def init_db_tables(target_engine: Engine | None = None) -> None:
-    """Create all registered SQLAlchemy tables on the target engine."""
+    """Create all database tables using SQLAlchemy Base.metadata.create_all."""
+    import models  # noqa: F401 - register all ORM models on Base.metadata
+
     Base.metadata.create_all(bind=target_engine or engine)
 
 
