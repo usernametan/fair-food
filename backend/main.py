@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from config import settings
 from controller.auth_controller import router as auth_router
+from controller.provider_controller import router as provider_router
 from controller.ws_controller import router as ws_router
 from database import SessionLocal, init_db_tables
 from seed import seed_database
@@ -115,6 +116,7 @@ def create_app(
         )
 
     app.include_router(auth_router)
+    app.include_router(provider_router)
     app.include_router(ws_router)
 
     @app.get("/health", tags=["health"])

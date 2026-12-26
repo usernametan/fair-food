@@ -7,7 +7,8 @@ import logging
 
 from sqlalchemy.orm import Session
 
-from models import Notification
+from dtos.auth_dtos import NotificationResponse
+from models import Notification, User
 from repo import engine_repo
 
 logger = logging.getLogger("fairfood.notifications")
@@ -46,3 +47,8 @@ def create_notification(
         except Exception:
             logger.exception("External notification hook failed for notification %s", notification.id)
     return notification
+
+
+def list_user_notifications(db: Session, user: User) -> list[NotificationResponse]:
+    rows = engine_repo.list_notifications_for_user(db, user.id)
+    return [NotificationResponse.model_validate(n) for n in rows]
