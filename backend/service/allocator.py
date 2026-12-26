@@ -22,7 +22,11 @@ from models import (
 )
 from repo import allocation_repo, batch_repo, engine_repo, user_repo
 from service.eligibility import evaluate_request_eligibility
-from service.fairness import compute_decayed_fairness_scores, record_fairness_delta
+from service.fairness import (
+    compute_decayed_fairness_scores,
+    recalculate_taker_reliability_score,
+    record_fairness_delta,
+)
 from service.notifications import create_notification
 from service.optimizer import OptimizerCandidate, solve_allocation
 from service.realtime import realtime_hub
@@ -390,3 +394,113 @@ def allocate_batch_requests(
         {"batch_id": batch.id, "status": batch.status.value},
     )
     return created_allocations
+
+
+def release_and_reallocate(
+    db: Session,
+    allocation_id: int,
+    *,
+    new_status: AllocationStatus,
+    reason: str,
+    avoidable_failure: bool = False,
+    actor: User | None = None,
+    now: datetime | None = None,
+    commit: bool = True,
+) -> list[Allocation]:
+    """Release an allocation (declined, expired, no_show) and automatically roll over meals."""
+    current_time = now or utcnow()
+
+    allocation = allocation_repo.get_allocation_by_id(db, allocation_id, for_update=True)
+    if allocation is None:
+        return []
+
+    if allocation.status not in (
+        AllocationStatus.awaiting_confirmation,
+        AllocationStatus.confirmed,
+    ):
+        return []
+
+    batch = batch_repo.get_batch_by_id(db, allocation.batch_id, for_update=True)
+    if batch is None:
+        return []
+
+    released_meals = allocation.allocated_meals
+    allocation.status = new_status
+    allocation.failure_reason = reason
+    allocation.avoidable_taker_failure = avoidable_failure
+
+    if allocation.request_id is not None:
+        orig_req = batch_repo.get_request_by_id(db, allocation.request_id)
+        if orig_req is not None and orig_req.status == RequestStatus.allocated:
+            orig_req.status = RequestStatus.not_selected
+
+    db.flush()
+
+    taker = user_repo.get_taker_by_id(db, allocation.taker_id)
+    if taker is not None and avoidable_failure:
+        taker.avoidable_failures += 1
+        recalculate_taker_reliability_score(db, taker)
+
+    sync_batch_quantity_and_status(db, batch)
+
+    log_audit(
+        db,
+        action=f"allocation.{new_status.value}",
+        target_type="allocation",
+        target_id=allocation.id,
+        actor=actor,
+        reason=reason,
+        details={
+            "batch_id": batch.id,
+            "taker_id": allocation.taker_id,
+            "released_meals": released_meals,
+            "avoidable_failure": avoidable_failure,
+            "remaining_quantity": batch.remaining_quantity,
+        },
+    )
+
+    blocked_taker_ids = allocation_repo.list_blocked_taker_ids_for_rollover(db, batch.id)
+    blocked_taker_ids.add(allocation.taker_id)
+
+    reopened_count = 0
+    if (
+        batch.remaining_quantity > 0
+        and not batch.auto_allocate_paused
+        and batch.pickup_end > current_time
+        and batch.status not in (BatchStatus.cancelled, BatchStatus.expired)
+    ):
+        not_selected_reqs = batch_repo.list_requests_for_batch(
+            db, batch.id, status=RequestStatus.not_selected
+        )
+        for req in not_selected_reqs:
+            if req.taker_id not in blocked_taker_ids:
+                req.status = RequestStatus.pending
+                reopened_count += 1
+        db.flush()
+
+    new_allocations: list[Allocation] = []
+    if reopened_count > 0:
+        new_allocations = allocate_batch_requests(
+            db,
+            batch.id,
+            exclude_taker_ids=blocked_taker_ids,
+            actor=actor,
+            reason=f"Automatic rollover after allocation #{allocation.id} {new_status.value}",
+            now=current_time,
+            commit=False,
+        )
+    else:
+        sync_batch_quantity_and_status(db, batch, allow_unallocated=True)
+
+    if commit:
+        db.commit()
+
+    realtime_hub.publish_sync(
+        "allocation.updated",
+        {
+            "batch_id": batch.id,
+            "allocation_id": allocation.id,
+            "status": allocation.status.value,
+        },
+    )
+    return new_allocations

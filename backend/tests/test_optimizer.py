@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from database import utcnow
 from models import (
+    AllocationStatus,
     BatchRequest,
     BatchStatus,
     DietaryType,
@@ -23,7 +24,7 @@ from models import (
 )
 from repo import engine_repo
 from security import hash_password
-from service.allocator import allocate_batch_requests
+from service.allocator import allocate_batch_requests, release_and_reallocate
 from service.optimizer import OptimizerCandidate, solve_allocation
 
 
@@ -263,3 +264,135 @@ def test_allocator_unallocated_and_single_allocation(db_session: Session) -> Non
     assert req1.status == RequestStatus.allocated and req2.status == RequestStatus.not_selected
     audit_actions = {row.action for row in engine_repo.list_audit_logs(db_session)}
     assert "batch.unallocated" in audit_actions and "batch.allocated" in audit_actions
+
+
+def test_release_and_rollover_decline_expiry_and_paused(db_session: Session) -> None:
+    now = utcnow()
+    config = engine_repo.get_or_create_engine_config(db_session)
+    config.split_penalty_k = 100.0
+    db_session.commit()
+
+    prov, t1, t2 = _seed_allocator_actors(db_session)
+    batch = FoodBatch(
+        provider_id=prov.id,
+        title="Rollover Batch",
+        dietary_type=DietaryType.veg,
+        total_quantity=50,
+        remaining_quantity=50,
+        prepared_at=now - timedelta(minutes=15),
+        pickup_end=now + timedelta(hours=2),
+        request_window_ends_at=now - timedelta(seconds=10),
+        pickup_address="Road 2",
+        latitude=12.975,
+        longitude=77.605,
+        safety_confirmed=True,
+    )
+    db_session.add(batch)
+    db_session.flush()
+
+    req1 = BatchRequest(
+        batch_id=batch.id,
+        taker_id=t1.id,
+        requested_meals=50,
+        urgency_level=UrgencyLevel.immediate,
+        needed_by=now + timedelta(minutes=30),
+    )
+    req2 = BatchRequest(
+        batch_id=batch.id,
+        taker_id=t2.id,
+        requested_meals=50,
+        urgency_level=UrgencyLevel.soon,
+        needed_by=now + timedelta(hours=1),
+    )
+    db_session.add_all([req1, req2])
+    db_session.commit()
+
+    allocs = allocate_batch_requests(db_session, batch.id, now=now)
+    assert len(allocs) == 1 and allocs[0].taker_id == t1.id
+
+    # Voluntary decline does NOT penalize t1 and rolls over to t2
+    t1_rel_before = t1.reliability_score
+    rolled = release_and_reallocate(
+        db_session,
+        allocs[0].id,
+        new_status=AllocationStatus.declined,
+        reason="Vehicle unavailable",
+        avoidable_failure=False,
+        now=now + timedelta(minutes=2),
+    )
+    assert len(rolled) == 1 and rolled[0].taker_id == t2.id and rolled[0].allocated_meals == 50
+    db_session.refresh(t1)
+    assert t1.avoidable_failures == 0 and t1.reliability_score == t1_rel_before
+    db_session.refresh(batch)
+    db_session.refresh(req2)
+    assert batch.remaining_quantity == 0 and batch.status == BatchStatus.allocated
+    assert req2.status == RequestStatus.allocated
+
+    # Avoidable expiry on t2 penalizes t2 and leaves batch unallocated (t1 is blocked)
+    t2_rel_before = t2.reliability_score
+    rolled_after_expiry = release_and_reallocate(
+        db_session,
+        rolled[0].id,
+        new_status=AllocationStatus.expired,
+        reason="Confirmation TTL expired",
+        avoidable_failure=True,
+        now=now + timedelta(minutes=8),
+    )
+    assert rolled_after_expiry == []
+    db_session.refresh(t2)
+    db_session.refresh(batch)
+    assert t2.avoidable_failures == 1 and t2.reliability_score < t2_rel_before
+    assert batch.remaining_quantity == 50 and batch.status == BatchStatus.unallocated
+
+    # Release on paused batch does not auto-reallocate
+    batch_paused = FoodBatch(
+        provider_id=prov.id,
+        title="Paused Rollover Batch",
+        dietary_type=DietaryType.veg,
+        total_quantity=40,
+        remaining_quantity=40,
+        prepared_at=now - timedelta(minutes=10),
+        pickup_end=now + timedelta(hours=2),
+        request_window_ends_at=now - timedelta(seconds=10),
+        pickup_address="Road 3",
+        latitude=12.975,
+        longitude=77.605,
+        safety_confirmed=True,
+        auto_allocate_paused=False,
+    )
+    db_session.add(batch_paused)
+    db_session.flush()
+    db_session.add_all(
+        [
+            BatchRequest(
+                batch_id=batch_paused.id,
+                taker_id=t1.id,
+                requested_meals=40,
+                urgency_level=UrgencyLevel.immediate,
+                needed_by=now + timedelta(minutes=30),
+            ),
+            BatchRequest(
+                batch_id=batch_paused.id,
+                taker_id=t2.id,
+                requested_meals=40,
+                urgency_level=UrgencyLevel.soon,
+                needed_by=now + timedelta(hours=1),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    p_allocs = allocate_batch_requests(db_session, batch_paused.id, now=now)
+    batch_paused.auto_allocate_paused = True
+    db_session.commit()
+    p_rolled = release_and_reallocate(
+        db_session,
+        p_allocs[0].id,
+        new_status=AllocationStatus.declined,
+        reason="Cannot collect",
+        avoidable_failure=False,
+        now=now + timedelta(minutes=1),
+    )
+    assert p_rolled == []
+    db_session.refresh(batch_paused)
+    assert batch_paused.remaining_quantity == 40 and batch_paused.status == BatchStatus.unallocated
