@@ -1,0 +1,10 @@
+; FAIR-FOOD PgBouncer userlist.txt template (DO NOT commit real secrets or verifiers!)
+; Copy to /etc/pgbouncer/userlist.txt with mode 0600 on the host.
+;
+; Generate each SCRAM-SHA-256 verifier directly from PostgreSQL 16:
+;   SELECT rolname, rolpassword FROM pg_authid WHERE rolname LIKE 'fairfood_%';
+
+"fairfood_admin" "SCRAM-SHA-256$4096:replace-with-verifier-from-pg_authid"
+"fairfood_app" "SCRAM-SHA-256$4096:replace-with-verifier-from-pg_authid"
+"fairfood_scheduler" "SCRAM-SHA-256$4096:replace-with-verifier-from-pg_authid"
+"fairfood_analytics" "SCRAM-SHA-256$4096:replace-with-verifier-from-pg_authid"
