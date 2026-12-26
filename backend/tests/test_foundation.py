@@ -35,6 +35,7 @@ from models import (
     UserRole,
 )
 from repo import allocation_repo, batch_repo, engine_repo, user_repo
+from seed import seed_database
 from service.notifications import create_notification
 from service.realtime import RealtimeHub, build_safe_event
 from service.routing import estimate_route, haversine_km
@@ -416,6 +417,7 @@ def test_scheduler_tick_and_live_background_loop(tmp_path: Path) -> None:
 
         app = create_app(
             init_db=False,
+            enable_seed=False,
             enable_scheduler=True,
             scheduler_interval_seconds=0.1,
             session_factory=TestSession,
@@ -440,5 +442,37 @@ def test_scheduler_tick_and_live_background_loop(tmp_path: Path) -> None:
                         allocated = True
                         break
             assert allocated is True
+    finally:
+        engine.dispose()
+
+
+def test_seed_idempotent_and_lifespan_startup(tmp_path: Path) -> None:
+    db_file = tmp_path / "seed_test.db"
+    engine = create_db_engine(f"sqlite:///{db_file.as_posix()}")
+    init_db_tables(engine)
+    TestSession = sessionmaker(
+        bind=engine, autoflush=False, autocommit=False, expire_on_commit=False
+    )
+
+    try:
+        with TestSession() as db:
+            first = seed_database(db)
+            second = seed_database(db)
+            assert first["created_users"] == 6 and first["created_batches"] == 2
+            assert second["created_users"] == 0 and second["created_batches"] == 0
+            assert user_repo.count_users(db) == 6
+            assert batch_repo.count_batches(db) == 2
+
+        app = create_app(
+            init_db=False,
+            enable_seed=True,
+            enable_scheduler=False,
+            session_factory=TestSession,
+        )
+        with TestClient(app) as c:
+            assert c.get("/health").status_code == 200
+        with TestSession() as db:
+            assert user_repo.count_users(db) == 6
+            assert batch_repo.count_batches(db) == 2
     finally:
         engine.dispose()

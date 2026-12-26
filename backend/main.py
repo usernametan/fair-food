@@ -17,6 +17,7 @@ from config import settings
 from controller.auth_controller import router as auth_router
 from controller.ws_controller import router as ws_router
 from database import SessionLocal, init_db_tables
+from seed import seed_database
 from service.realtime import realtime_hub
 from service.scheduler import scheduler_loop
 
@@ -36,10 +37,12 @@ logger = configure_logging()
 def create_app(
     *,
     init_db: bool = True,
+    enable_seed: bool | None = None,
     enable_scheduler: bool | None = None,
     scheduler_interval_seconds: float | None = None,
     session_factory: Callable[[], Session] | None = None,
 ) -> FastAPI:
+    should_seed = settings.SEED_DB if enable_seed is None else enable_seed
     should_run_scheduler = (
         settings.RUN_SCHEDULER if enable_scheduler is None else enable_scheduler
     )
@@ -55,6 +58,9 @@ def create_app(
         realtime_hub.set_event_loop(asyncio.get_running_loop())
         if init_db:
             init_db_tables()
+        if should_seed:
+            with sf() as db:
+                seed_database(db)
 
         stop_event = asyncio.Event()
         scheduler_task: asyncio.Task[None] | None = None
