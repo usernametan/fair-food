@@ -1,39 +1,72 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
-import { Layout, LogIn, UserPlus, Utensils, Heart, ShieldCheck, Home } from 'lucide-react';
+import { BrowserRouter, Routes, Route, Link, useNavigate } from 'react-router-dom';
+import { LogIn, UserPlus, Utensils, Heart, ShieldCheck, Home, LogOut, User as UserIcon } from 'lucide-react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import LoginPage from './pages/LoginPage';
+import RegisterPage from './pages/RegisterPage';
 
-const Navbar = () => (
-  <nav className="bg-slate-900 text-white p-4 sticky top-0 z-50">
-    <div className="container mx-auto flex justify-between items-center">
-      <Link to="/" className="flex items-center gap-2 text-xl font-bold text-emerald-400">
-        <Utensils className="w-6 h-6" />
-        <span>Fair-Food</span>
-      </Link>
-      <div className="flex gap-6">
-        <Link to="/" className="flex items-center gap-1 hover:text-emerald-400 transition-colors">
-          <Home className="w-4 h-4" /> Home
+const Navbar = () => {
+  const { user, logout, isAuthenticated } = useAuth();
+  
+  return (
+    <nav className="bg-slate-900 text-white p-4 sticky top-0 z-50">
+      <div className="container mx-auto flex justify-between items-center">
+        <Link to="/" className="flex items-center gap-2 text-xl font-bold text-emerald-400">
+          <Utensils className="w-6 h-6" />
+          <span>Fair-Food</span>
         </Link>
-        <Link to="/provider" className="flex items-center gap-1 hover:text-emerald-400 transition-colors">
-          <Utensils className="w-4 h-4" /> Provider
-        </Link>
-        <Link to="/taker" className="flex items-center gap-1 hover:text-emerald-400 transition-colors">
-          <Heart className="w-4 h-4" /> Taker
-        </Link>
-        <Link to="/admin" className="flex items-center gap-1 hover:text-emerald-400 transition-colors">
-          <ShieldCheck className="w-4 h-4" /> Admin
-        </Link>
+        <div className="hidden md:flex gap-6">
+          <Link to="/" className="flex items-center gap-1 hover:text-emerald-400 transition-colors">
+            <Home className="w-4 h-4" /> Home
+          </Link>
+          {(!isAuthenticated || user?.role === 'provider') && (
+            <Link to="/provider" className="flex items-center gap-1 hover:text-emerald-400 transition-colors">
+              <Utensils className="w-4 h-4" /> Provider
+            </Link>
+          )}
+          {(!isAuthenticated || user?.role === 'taker') && (
+            <Link to="/taker" className="flex items-center gap-1 hover:text-emerald-400 transition-colors">
+              <Heart className="w-4 h-4" /> Taker
+            </Link>
+          )}
+          {user?.role === 'admin' && (
+            <Link to="/admin" className="flex items-center gap-1 hover:text-emerald-400 transition-colors">
+              <ShieldCheck className="w-4 h-4" /> Admin
+            </Link>
+          )}
+        </div>
+        <div className="flex gap-4 items-center">
+          {isAuthenticated ? (
+            <div className="flex items-center gap-4">
+              <div className="hidden sm:flex flex-col items-end text-xs">
+                <span className="font-bold text-emerald-400 uppercase">{user.role}</span>
+                <span className="text-slate-400">{user.full_name}</span>
+              </div>
+              <div className="p-2 bg-slate-800 rounded-full">
+                <UserIcon className="w-5 h-5 text-emerald-400" />
+              </div>
+              <button 
+                onClick={logout}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 transition-all text-sm"
+              >
+                <LogOut className="w-4 h-4" /> Logout
+              </button>
+            </div>
+          ) : (
+            <>
+              <Link to="/login" className="flex items-center gap-1 px-4 py-2 rounded-lg border border-emerald-400 text-emerald-400 hover:bg-emerald-400 hover:text-slate-900 transition-all">
+                <LogIn className="w-4 h-4" /> Login
+              </Link>
+              <Link to="/register" className="hidden sm:flex items-center gap-1 px-4 py-2 rounded-lg bg-emerald-500 text-slate-900 hover:bg-emerald-400 transition-all font-medium">
+                <UserPlus className="w-4 h-4" /> Register
+              </Link>
+            </>
+          )}
+        </div>
       </div>
-      <div className="flex gap-4">
-        <Link to="/login" className="flex items-center gap-1 px-4 py-2 rounded-lg border border-emerald-400 text-emerald-400 hover:bg-emerald-400 hover:text-slate-900 transition-all">
-          <LogIn className="w-4 h-4" /> Login
-        </Link>
-        <Link to="/register" className="flex items-center gap-1 px-4 py-2 rounded-lg bg-emerald-500 text-slate-900 hover:bg-emerald-400 transition-all font-medium">
-          <UserPlus className="w-4 h-4" /> Register
-        </Link>
-      </div>
-    </div>
-  </nav>
-);
+    </nav>
+  );
+};
 
 const Placeholder = ({ title, description, icon: Icon }) => (
   <div className="min-h-[80vh] flex flex-col items-center justify-center p-8 text-center bg-slate-50 dark:bg-slate-950">
@@ -45,28 +78,36 @@ const Placeholder = ({ title, description, icon: Icon }) => (
   </div>
 );
 
+const AppRoutes = () => {
+  return (
+    <Routes>
+      <Route path="/" element={<Placeholder title="Welcome to Fair-Food" description="Connecting surplus food providers with local NGOs and shelters through intelligent optimization." icon={Home} />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route path="/provider" element={<Placeholder title="Provider Dashboard" description="Manage your surplus food batches and monitor allocations." icon={Utensils} />} />
+      <Route path="/taker" element={<Placeholder title="Taker Dashboard" description="View available food batches and submit requests." icon={Heart} />} />
+      <Route path="/admin" element={<Placeholder title="System Administration" description="Monitor platform metrics and manage verified users." icon={ShieldCheck} />} />
+    </Routes>
+  );
+};
+
 const App = () => {
   return (
-    <BrowserRouter>
-      <div className="min-h-screen bg-white dark:bg-slate-950 font-sans">
-        <Navbar />
-        <main>
-          <Routes>
-            <Route path="/" element={<Placeholder title="Welcome to Fair-Food" description="Connecting surplus food providers with local NGOs and shelters through intelligent optimization." icon={Home} />} />
-            <Route path="/login" element={<Placeholder title="Login" description="Access your Fair-Food account." icon={LogIn} />} />
-            <Route path="/register" element={<Placeholder title="Create Account" description="Join the Fair-Food redistribution network." icon={UserPlus} />} />
-            <Route path="/provider" element={<Placeholder title="Provider Dashboard" description="Manage your surplus food batches and monitor allocations." icon={Utensils} />} />
-            <Route path="/taker" element={<Placeholder title="Taker Dashboard" description="View available food batches and submit requests." icon={Heart} />} />
-            <Route path="/admin" element={<Placeholder title="System Administration" description="Monitor platform metrics and manage verified users." icon={ShieldCheck} />} />
-          </Routes>
-        </main>
-        <footer className="bg-slate-900 text-slate-400 py-8 border-t border-slate-800 text-center">
-          <div className="container mx-auto">
-            <p>&copy; 2026 Fair-Food Redistribution Platform. No food wasted, no hunger left.</p>
-          </div>
-        </footer>
-      </div>
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter>
+        <div className="min-h-screen bg-white dark:bg-slate-950 font-sans">
+          <Navbar />
+          <main>
+            <AppRoutes />
+          </main>
+          <footer className="bg-slate-900 text-slate-400 py-8 border-t border-slate-800 text-center">
+            <div className="container mx-auto">
+              <p>&copy; 2026 Fair-Food Redistribution Platform. No food wasted, no hunger left.</p>
+            </div>
+          </footer>
+        </div>
+      </BrowserRouter>
+    </AuthProvider>
   );
 };
 
