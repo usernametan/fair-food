@@ -4,6 +4,7 @@ import { LogIn, UserPlus, Utensils, Heart, ShieldCheck, Home, LogOut, User as Us
 import { AuthProvider, useAuth } from './context/AuthContext';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
+import ProviderDashboard from './pages/ProviderDashboard';
 
 const Navbar = () => {
   const { user, logout, isAuthenticated } = useAuth();
@@ -84,7 +85,7 @@ const AppRoutes = () => {
       <Route path="/" element={<Placeholder title="Welcome to Fair-Food" description="Connecting surplus food providers with local NGOs and shelters through intelligent optimization." icon={Home} />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
-      <Route path="/provider" element={<Placeholder title="Provider Dashboard" description="Manage your surplus food batches and monitor allocations." icon={Utensils} />} />
+      <Route path="/provider" element={<ProviderDashboard />} />
       <Route path="/taker" element={<Placeholder title="Taker Dashboard" description="View available food batches and submit requests." icon={Heart} />} />
       <Route path="/admin" element={<Placeholder title="System Administration" description="Monitor platform metrics and manage verified users." icon={ShieldCheck} />} />
     </Routes>

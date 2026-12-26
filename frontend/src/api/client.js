@@ -87,3 +87,9 @@ export const authApi = {
   getMe: () => apiClient.get('/auth/me'),
   refresh: (refresh_token) => apiClient.post('/auth/refresh', { refresh_token }),
 };
+
+export const providerApi = {
+  getBatches: () => apiClient.get('/provider/batches'),
+  createBatch: (data) => apiClient.post('/provider/batches', data),
+  verifyPickup: (batchId, otp) => apiClient.post(`/provider/batches/${batchId}/verify-otp`, { otp }),
+};
