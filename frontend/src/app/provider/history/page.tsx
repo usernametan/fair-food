@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Download, Search } from "lucide-react";
 import { API_BASE, apiFetch, TOKEN_KEY } from "@/lib/api";
 import { BatchStatusPill, formatFriendlyDate } from "@/components/provider/ProviderHelpers";
+import { DarkSelect } from "@/components/taker/DarkSelect";
 
 interface HistoryRow {
   id: number;
@@ -16,6 +17,14 @@ interface HistoryRow {
   status: string;
   created_at: string;
 }
+
+const STATUS_OPTIONS = [
+  { value: "all", label: "All Statuses" },
+  { value: "completed", label: "Completed" },
+  { value: "allocated", label: "Allocated" },
+  { value: "cancelled", label: "Cancelled" },
+  { value: "expired", label: "Expired" },
+];
 
 export default function DonationHistoryPage() {
   const [rows, setRows] = useState<HistoryRow[]>([]);
@@ -68,37 +77,42 @@ export default function DonationHistoryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-olivecharcoal">
+          <h1 className="font-display text-3xl sm:text-[34px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
             Donation History
           </h1>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
             Search, filter, and export completed, allocated, cancelled, and expired batches.
           </p>
         </div>
-        <button onClick={exportCsv} className="btn-secondary">
-          <Download className="h-4 w-4" /> Export CSV
+        <button onClick={exportCsv} className="taker-btn-secondary">
+          <Download className="h-4 w-4 text-[var(--primary)]" /> Export CSV
         </button>
       </div>
 
-      {err && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-terracotta">{err}</div>}
+      {err && <div className="taker-alert-err">{err}</div>}
 
-      <div className="provider-card p-4 flex flex-wrap gap-3">
+      <div className="taker-card-static p-4 flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[200px]">
-          <Search className="h-4 w-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input className="input pl-10" placeholder="Search food name..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Search className="h-4 w-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            className="taker-input pl-10"
+            placeholder="Search food name..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
         </div>
-        <select className="input !w-auto min-w-[160px]" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="all">All Statuses</option>
-          <option value="completed">Completed</option>
-          <option value="allocated">Allocated</option>
-          <option value="cancelled">Cancelled</option>
-          <option value="expired">Expired</option>
-        </select>
+        <DarkSelect
+          value={status}
+          onChange={setStatus}
+          options={STATUS_OPTIONS}
+          className="min-w-[175px]"
+          aria-label="Filter by status"
+        />
       </div>
 
-      <div className="provider-card overflow-x-auto">
+      <div className="taker-card-static overflow-x-auto no-scrollbar">
         <table className="w-full text-sm">
-          <thead className="bg-beige/55 text-left text-xs uppercase tracking-wider text-muted">
+          <thead className="bg-[#0D1412] border-b border-[var(--border)] text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
             <tr>
               <th className="px-5 py-3.5">Batch</th>
               <th className="px-5 py-3.5">Category</th>
@@ -108,19 +122,37 @@ export default function DonationHistoryPage() {
               <th className="px-5 py-3.5">Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#EAE3C9]">
-            {rows.map((r) => (
-              <tr key={r.id} className="hover:bg-cornsilk/60 transition">
-                <td className="px-5 py-3.5 font-semibold text-olivecharcoal">
-                  #{r.id} · {r.title}
+          <tbody className="divide-y divide-[#29332E]">
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-5 py-10 text-center text-sm text-[var(--text-muted)]">
+                  No donation history matches your current filter.
                 </td>
-                <td className="px-5 py-3.5 capitalize text-muted">{r.category.replace("_", " ")}</td>
-                <td className="px-5 py-3.5 font-semibold">{r.total_quantity}</td>
-                <td className="px-5 py-3.5 text-muted">{r.winner_count || "—"}</td>
-                <td className="px-5 py-3.5 text-xs text-muted">{formatFriendlyDate(r.created_at)}</td>
-                <td className="px-5 py-3.5"><BatchStatusPill status={r.status} /></td>
               </tr>
-            ))}
+            ) : (
+              rows.map((r) => (
+                <tr key={r.id} className="hover:bg-[#202A25]/60 transition">
+                  <td className="px-5 py-3.5 font-semibold text-[var(--text-primary)]">
+                    #{r.id} · {r.title}
+                  </td>
+                  <td className="px-5 py-3.5 capitalize text-[var(--text-secondary)]">
+                    {r.category.replace("_", " ")}
+                  </td>
+                  <td className="px-5 py-3.5 font-semibold text-[var(--primary)] tabular-nums">
+                    {r.total_quantity}
+                  </td>
+                  <td className="px-5 py-3.5 text-[var(--text-secondary)] tabular-nums">
+                    {r.winner_count || "—"}
+                  </td>
+                  <td className="px-5 py-3.5 text-xs text-[var(--text-muted)]">
+                    {formatFriendlyDate(r.created_at)}
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <BatchStatusPill status={r.status} />
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>

@@ -2,10 +2,24 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, ImagePlus, ShieldCheck, Sparkles } from "lucide-react";
+import { Clock, Eye, ImagePlus, ShieldCheck } from "lucide-react";
 import { API_BASE, apiFetch, TOKEN_KEY } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { resolveMediaUrl } from "@/components/provider/ProviderHelpers";
+import { DarkSelect } from "@/components/taker/DarkSelect";
+
+const CATEGORY_OPTIONS = [
+  { value: "cooked_meals", label: "Cooked Meals" },
+  { value: "bakery", label: "Bakery" },
+  { value: "produce", label: "Produce" },
+  { value: "packaged", label: "Packaged Food" },
+];
+
+const DIETARY_OPTIONS = [
+  { value: "veg", label: "Vegetarian" },
+  { value: "non_veg", label: "Non-Vegetarian" },
+  { value: "mixed", label: "Mixed" },
+];
 
 export default function PostSurplusFoodPage() {
   const router = useRouter();
@@ -98,153 +112,226 @@ export default function PostSurplusFoodPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-olivecharcoal">
+        <h1 className="font-display text-3xl sm:text-[34px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
           Post Surplus Food
         </h1>
-        <p className="mt-1 text-sm text-muted">
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
           Publish freshly available surplus food. Once published, a fixed 10-minute request window opens automatically.
         </p>
       </div>
 
-      {msg && <div className="rounded-xl bg-[#E2EAD1] border border-[#C5D3A8] px-4 py-3 text-sm text-[#3F5328]">{msg}</div>}
-      {err && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-terracotta">{err}</div>}
+      {msg && <div className="taker-alert-ok">{msg}</div>}
+      {err && <div className="taker-alert-err">{err}</div>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Form (62%) */}
-        <div className="lg:col-span-7 provider-card p-6 sm:p-7 space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr] gap-5 items-start">
+        {/* Left: Form */}
+        <div className="taker-card-static p-6 sm:p-7 space-y-6">
           {/* Section 1 */}
           <div className="space-y-4">
-            <h2 className="font-display text-lg font-bold text-olivecharcoal border-b border-[#EAE3C9] pb-2">
+            <h2 className="font-display text-lg font-bold text-[var(--text-primary)] border-b border-[var(--border)] pb-2.5">
               1. Basic Information
             </h2>
             <div>
-              <label className="block text-xs font-semibold text-olivecharcoal mb-1.5">Food Name *</label>
-              <input className="input" required placeholder="e.g. Paneer Rice Meals, Veg Biryani, Bread Packs" value={title} onChange={(e) => setTitle(e.target.value)} />
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                Food Name *
+              </label>
+              <input
+                className="taker-input"
+                required
+                placeholder="e.g. Paneer Rice Meals, Veg Biryani, Bread Packs"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-olivecharcoal mb-1.5">Category</label>
-                <select className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
-                  <option value="cooked_meals">Cooked Meals</option>
-                  <option value="bakery">Bakery</option>
-                  <option value="produce">Produce</option>
-                  <option value="packaged">Packaged Food</option>
-                </select>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                  Category
+                </label>
+                <DarkSelect
+                  value={category}
+                  onChange={setCategory}
+                  options={CATEGORY_OPTIONS}
+                  aria-label="Category"
+                />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-olivecharcoal mb-1.5">Dietary Classification</label>
-                <select className="input" value={dietary} onChange={(e) => setDietary(e.target.value)}>
-                  <option value="veg">Vegetarian</option>
-                  <option value="non_veg">Non-Vegetarian</option>
-                  <option value="mixed">Mixed</option>
-                </select>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                  Dietary Classification
+                </label>
+                <DarkSelect
+                  value={dietary}
+                  onChange={setDietary}
+                  options={DIETARY_OPTIONS}
+                  aria-label="Dietary Classification"
+                />
               </div>
             </div>
           </div>
 
           {/* Section 2 */}
           <div className="space-y-4">
-            <h2 className="font-display text-lg font-bold text-olivecharcoal border-b border-[#EAE3C9] pb-2">
+            <h2 className="font-display text-lg font-bold text-[var(--text-primary)] border-b border-[var(--border)] pb-2.5">
               2. Quantity &amp; Availability
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-olivecharcoal mb-1.5">Total Meals Available *</label>
-                <input type="number" min={1} className="input font-semibold" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                  Total Meals Available *
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  className="taker-input font-semibold tabular-nums"
+                  value={quantity}
+                  onChange={(e) => setQuantity(e.target.value)}
+                />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-olivecharcoal mb-1.5">Pickup Deadline (hours from now)</label>
-                <input type="number" min={1} max={24} className="input" value={pickupHours} onChange={(e) => setPickupHours(e.target.value)} />
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                  Pickup Deadline (hours from now)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  className="taker-input tabular-nums"
+                  value={pickupHours}
+                  onChange={(e) => setPickupHours(e.target.value)}
+                />
               </div>
             </div>
           </div>
 
           {/* Section 3 */}
           <div className="space-y-4">
-            <h2 className="font-display text-lg font-bold text-olivecharcoal border-b border-[#EAE3C9] pb-2">
+            <h2 className="font-display text-lg font-bold text-[var(--text-primary)] border-b border-[var(--border)] pb-2.5">
               3. Description &amp; Handling Notes
             </h2>
             <div>
-              <label className="block text-xs font-semibold text-olivecharcoal mb-1.5">Food Description</label>
-              <textarea rows={2} className="input" placeholder="Ingredients, spice level, portion notes..." value={description} onChange={(e) => setDescription(e.target.value)} />
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                Food Description
+              </label>
+              <textarea
+                rows={2}
+                className="taker-input"
+                placeholder="Ingredients, spice level, portion notes..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-olivecharcoal mb-1.5">Handling &amp; Storage Notes</label>
-              <textarea rows={2} className="input" placeholder="Storage temp, packaging, crate requirements..." value={handling} onChange={(e) => setHandling(e.target.value)} />
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                Handling &amp; Storage Notes
+              </label>
+              <textarea
+                rows={2}
+                className="taker-input"
+                placeholder="Storage temp, packaging, crate requirements..."
+                value={handling}
+                onChange={(e) => setHandling(e.target.value)}
+              />
             </div>
           </div>
 
           {/* Section 4 */}
           <div className="space-y-3">
-            <h2 className="font-display text-lg font-bold text-olivecharcoal border-b border-[#EAE3C9] pb-2">
+            <h2 className="font-display text-lg font-bold text-[var(--text-primary)] border-b border-[var(--border)] pb-2.5">
               4. Food Image Upload
             </h2>
-            <label className="flex items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#D8D0B0] bg-cornsilk/60 px-4 py-6 cursor-pointer hover:border-bronze transition text-sm text-muted">
-              <ImagePlus className="h-5 w-5 text-bronze-dark" />
-              <span>{uploading ? "Uploading image..." : photoUrl ? "Change uploaded photo" : "Click to upload food photo (PNG, JPG, WEBP)"}</span>
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => handleUpload(e.target.files?.[0])} />
+            <label className="flex items-center justify-center gap-3 rounded-[14px] border border-dashed border-[var(--border-hover)] bg-[#0D1412] px-4 py-6 cursor-pointer hover:border-[var(--primary)] transition text-sm text-[var(--text-secondary)]">
+              <ImagePlus className="h-5 w-5 text-[var(--primary)] shrink-0" />
+              <span>
+                {uploading
+                  ? "Uploading image..."
+                  : photoUrl
+                  ? "Change uploaded photo"
+                  : "Click to upload food photo (PNG, JPG, WEBP)"}
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => handleUpload(e.target.files?.[0])}
+              />
             </label>
           </div>
 
           {/* Section 5: Safety Confirmation */}
-          <label className="flex items-start gap-3 rounded-2xl bg-[#FAEDCD]/70 border border-[#E6D5A9] p-4 cursor-pointer">
-            <input type="checkbox" checked={safetyOk} onChange={(e) => setSafetyOk(e.target.checked)} className="mt-1 h-4 w-4 accent-[#737B5C]" />
-            <div className="text-xs leading-relaxed text-olivecharcoal">
-              <p className="font-semibold flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-sage-dark" /> Mandatory Food Safety Confirmation
+          <label className="flex items-start gap-3 rounded-[14px] bg-[#1D2B20] border border-[#345039] p-4 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={safetyOk}
+              onChange={(e) => setSafetyOk(e.target.checked)}
+              className="mt-1 h-4 w-4 accent-[#A8D66D]"
+            />
+            <div className="text-xs leading-relaxed">
+              <p className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-[var(--primary)]" /> Mandatory Food Safety Confirmation
               </p>
-              <p className="mt-0.5 text-muted">
+              <p className="mt-0.5 text-[var(--text-secondary)]">
                 I confirm this batch has been appropriately stored and handled and is suitable for immediate collection.
               </p>
             </div>
           </label>
 
           <div className="flex flex-wrap gap-3 pt-1">
-            <button type="button" disabled={busy || !title} onClick={() => submit(false)} className="btn-bronze">
+            <button
+              type="button"
+              disabled={busy || !title}
+              onClick={() => submit(false)}
+              className="taker-btn-primary"
+            >
               Publish Food Batch
             </button>
-            <button type="button" disabled={busy || !title} onClick={() => submit(true)} className="btn-secondary">
+            <button
+              type="button"
+              disabled={busy || !title}
+              onClick={() => submit(true)}
+              className="taker-btn-secondary"
+            >
               Save as Draft
             </button>
           </div>
         </div>
 
-        {/* Right: Live Preview (38%) */}
-        <div className="lg:col-span-5 lg:sticky lg:top-6 space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted flex items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-bronze-dark" /> Live Feed Preview
+        {/* Right: Live Preview */}
+        <div className="lg:sticky lg:top-6 space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] flex items-center gap-1.5">
+            <Eye className="h-3.5 w-3.5 text-[var(--primary)]" /> Live Feed Preview
           </p>
-          <div className="provider-card overflow-hidden">
-            <div className="aspect-[4/3] w-full bg-beige/40 relative overflow-hidden">
+          <div className="taker-card-static overflow-hidden">
+            <div className="aspect-[4/3] w-full bg-[#0D1412] relative overflow-hidden">
               <img src={previewImg} alt="Food preview" className="h-full w-full object-cover" />
-              <span className="absolute top-3 left-3 rounded-full bg-white/95 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-olivecharcoal shadow-xs">
+              <span className="absolute top-3 left-3 rounded-full bg-[#080C0B]/80 border border-[var(--border-hover)] backdrop-blur-sm px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                 {dietary === "veg" ? "Vegetarian" : dietary === "non_veg" ? "Non-Veg" : "Mixed"}
               </span>
-              <span className="absolute top-3 right-3 rounded-full bg-[#E2EAD1]/95 px-2.5 py-1 text-[11px] font-semibold text-[#3F5328] flex items-center gap-1">
+              <span className="absolute top-3 right-3 rounded-full bg-[#1D2F22]/90 border border-[#335139] px-2.5 py-1 text-[11px] font-semibold text-[#B8DF94] flex items-center gap-1 tabular-nums">
                 <Clock className="h-3 w-3" /> 10:00 window
               </span>
             </div>
             <div className="p-5 space-y-2.5">
-              <h3 className="font-display text-xl font-bold text-olivecharcoal">
+              <h3 className="font-display text-xl font-bold text-[var(--text-primary)]">
                 {title || "Your Food Batch Title"}
               </h3>
-              <p className="text-xs text-muted capitalize">
+              <p className="text-xs text-[var(--text-muted)] capitalize">
                 {category.replace("_", " ")} · Collect within {pickupHours || 3} hrs
               </p>
-              <p className="text-sm text-olivecharcoal/85 line-clamp-2">
-                {description || "A short description of ingredients and portions will appear here for eligible NGOs."}
+              <p className="text-sm text-[var(--text-secondary)] line-clamp-2">
+                {description ||
+                  "A short description of ingredients and portions will appear here for eligible NGOs."}
               </p>
-              <div className="pt-2 border-t border-[#EAE3C9] flex items-center justify-between">
-                <span className="font-display text-lg font-bold text-sage-dark">
+              <div className="pt-3 border-t border-[var(--border)] flex items-center justify-between gap-2">
+                <span className="font-display text-lg font-bold text-[var(--primary)] tabular-nums">
                   {quantity || 0} meals
                 </span>
-                <span className="rounded-xl bg-papaya px-3 py-1.5 text-xs font-semibold text-olivecharcoal">
-                  Request Window Opens on Publish
+                <span className="rounded-full bg-[var(--bg-elevated)] border border-[var(--border)] px-3 py-1 text-[11px] font-medium text-[var(--text-secondary)]">
+                  Window opens on publish
                 </span>
               </div>
             </div>
           </div>
-          <p className="text-[11px] text-muted leading-relaxed px-1">
+          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed px-1">
             After publishing, eligible organizations have exactly 10 minutes to submit requests. You will only see the request count until allocation completes automatically.
           </p>
         </div>

@@ -36,6 +36,15 @@ interface Receipt {
   collected_at: string | null;
 }
 
+const FILTER_TABS = [
+  "all",
+  "awaiting_confirmation",
+  "confirmed",
+  "collected",
+  "no_show",
+  "expired",
+];
+
 export default function AllocationsAndPickupsPage() {
   const [allocs, setAllocs] = useState<AllocRow[]>([]);
   const [filter, setFilter] = useState("all");
@@ -68,16 +77,13 @@ export default function AllocationsAndPickupsPage() {
         allocation_status: string;
         remaining_quantity: number;
         message: string;
-      }>(
-        `/api/v1/provider/allocations/${otpTarget.id}/handover`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            pickup_code: otp,
-            collected_meals: Number(actualMeals),
-          }),
-        }
-      );
+      }>(`/api/v1/provider/allocations/${otpTarget.id}/handover`, {
+        method: "POST",
+        body: JSON.stringify({
+          pickup_code: otp,
+          collected_meals: Number(actualMeals),
+        }),
+      });
       setMsg(res.message || `Handover verified (${actualMeals} meals).`);
       setOtpTarget(null);
       setOtp("");
@@ -106,24 +112,26 @@ export default function AllocationsAndPickupsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-olivecharcoal">
+        <h1 className="font-display text-3xl sm:text-[34px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
           Allocations &amp; Pickups
         </h1>
-        <p className="mt-1 text-sm text-muted">
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
           Track confirmed assignments, verify the taker&apos;s 4-digit OTP at handover, and record exact collected quantities.
         </p>
       </div>
 
-      {msg && <div className="rounded-xl bg-[#E2EAD1] border border-[#C5D3A8] px-4 py-3 text-sm text-[#3F5328]">{msg}</div>}
-      {err && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-terracotta">{err}</div>}
+      {msg && <div className="taker-alert-ok">{msg}</div>}
+      {err && <div className="taker-alert-err">{err}</div>}
 
       <div className="flex flex-wrap gap-2">
-        {["all", "awaiting_confirmation", "confirmed", "collected", "no_show", "expired"].map((s) => (
+        {FILTER_TABS.map((s) => (
           <button
             key={s}
             onClick={() => setFilter(s)}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold capitalize transition ${
-              filter === s ? "bg-olivecharcoal text-cornsilk" : "bg-beige/70 text-olivecharcoal hover:bg-beige"
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold capitalize transition border ${
+              filter === s
+                ? "bg-[var(--primary)] text-[#080C0B] border-[var(--primary)]"
+                : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]"
             }`}
           >
             {s.replaceAll("_", " ")}
@@ -133,38 +141,53 @@ export default function AllocationsAndPickupsPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {allocs.length === 0 ? (
-          <div className="lg:col-span-2 provider-card p-8 text-center text-sm text-muted">
+          <div className="lg:col-span-2 taker-card-static p-10 text-center text-sm text-[var(--text-secondary)]">
             No pickups found for this filter.
           </div>
         ) : (
           allocs.map((a) => (
-            <div key={a.id} className="provider-card p-5 space-y-4">
+            <div key={a.id} className="taker-card p-5 space-y-4">
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="font-display text-xl font-bold text-olivecharcoal">{a.batch_title}</h3>
-                  <p className="text-sm font-medium text-sage-dark">{a.taker_name}</p>
+                <div className="min-w-0">
+                  <h3 className="font-display text-xl font-bold text-[var(--text-primary)] truncate">
+                    {a.batch_title}
+                  </h3>
+                  <p className="text-sm font-medium text-[var(--primary-soft)]">{a.taker_name}</p>
                 </div>
                 <BatchStatusPill status={a.status} />
               </div>
 
-              <div className="grid grid-cols-3 gap-2 rounded-xl bg-cornsilk border border-[#EAE3C9] p-3 text-xs">
+              <div className="grid grid-cols-3 gap-2 rounded-[14px] bg-[#0D1412] border border-[var(--border)] p-3.5 text-xs">
                 <div>
-                  <p className="text-muted">Allocated</p>
-                  <p className="font-display font-bold text-base text-olivecharcoal">{a.allocated_meals} meals</p>
+                  <p className="text-[var(--text-muted)]">Allocated</p>
+                  <p className="font-display font-bold text-base text-[var(--text-primary)] tabular-nums">
+                    {a.allocated_meals} meals
+                  </p>
                 </div>
                 <div>
-                  <p className="text-muted">Actual</p>
-                  <p className="font-display font-bold text-base text-sage-dark">{a.collected_meals ?? "—"}</p>
+                  <p className="text-[var(--text-muted)]">Actual</p>
+                  <p className="font-display font-bold text-base text-[var(--primary)] tabular-nums">
+                    {a.collected_meals ?? "—"}
+                  </p>
                 </div>
                 <div>
-                  <p className="text-muted">ETA</p>
-                  <p className="font-display font-bold text-base text-olivecharcoal">~{Math.round(a.eta_minutes)}m</p>
+                  <p className="text-[var(--text-muted)]">ETA</p>
+                  <p className="font-display font-bold text-base text-[var(--text-primary)] tabular-nums">
+                    ~{Math.round(a.eta_minutes)}m
+                  </p>
                 </div>
               </div>
 
-              <div className="text-xs text-muted space-y-1">
-                <p className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" /> {a.taker_address}</p>
-                {a.taker_phone && <p className="flex items-center gap-1.5"><Phone className="h-3.5 w-3.5" /> {a.taker_phone}</p>}
+              <div className="text-xs text-[var(--text-secondary)] space-y-1.5">
+                <p className="flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-[var(--primary)] shrink-0" />
+                  <span className="truncate">{a.taker_address}</span>
+                </p>
+                {a.taker_phone && (
+                  <p className="flex items-center gap-1.5">
+                    <Phone className="h-3.5 w-3.5 text-[var(--primary)] shrink-0" /> {a.taker_phone}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-2 pt-1">
@@ -175,17 +198,23 @@ export default function AllocationsAndPickupsPage() {
                         setOtpTarget(a);
                         setActualMeals(String(a.allocated_meals));
                       }}
-                      className="btn-bronze !py-2 !px-4 !text-xs"
+                      className="taker-btn-primary !py-2 !px-4 !text-xs"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" /> Verify OTP &amp; Handover
                     </button>
-                    <button onClick={() => reportNoShow(a.id)} className="btn-secondary !py-2 !px-3 !text-xs">
+                    <button
+                      onClick={() => reportNoShow(a.id)}
+                      className="taker-btn-secondary !py-2 !px-3.5 !text-xs"
+                    >
                       Report No-show
                     </button>
                   </>
                 )}
                 {a.status === "collected" && (
-                  <button onClick={() => viewReceipt(a.id)} className="btn-secondary !py-2 !px-4 !text-xs">
+                  <button
+                    onClick={() => viewReceipt(a.id)}
+                    className="taker-btn-secondary !py-2 !px-4 !text-xs"
+                  >
                     <FileText className="h-3.5 w-3.5" /> Digital Receipt
                   </button>
                 )}
@@ -197,70 +226,120 @@ export default function AllocationsAndPickupsPage() {
 
       {/* OTP Handover Modal */}
       {otpTarget && (
-        <div className="fixed inset-0 z-50 bg-olivecharcoal/40 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <form onSubmit={verifyOtp} className="provider-card p-6 w-full max-w-sm space-y-4">
-            <div className="flex justify-between items-start">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={verifyOtp}
+            className="taker-card-static p-6 w-full max-w-sm space-y-4 !bg-[#101716] !border-[var(--border-hover)]"
+          >
+            <div className="flex justify-between items-start gap-2">
               <div>
-                <h3 className="font-display text-xl font-bold">Verify Pickup OTP</h3>
-                <p className="text-xs text-muted">{otpTarget.taker_name} · {otpTarget.batch_title}</p>
+                <h3 className="font-display text-xl font-bold text-[var(--text-primary)]">
+                  Verify Pickup OTP
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {otpTarget.taker_name} · {otpTarget.batch_title}
+                </p>
               </div>
-              <button type="button" onClick={() => setOtpTarget(null)}><X className="h-5 w-5 text-muted" /></button>
+              <button
+                type="button"
+                onClick={() => setOtpTarget(null)}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-olivecharcoal mb-1">4-Digit Pickup Code</label>
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                4-Digit Pickup Code
+              </label>
               <input
                 required
                 maxLength={4}
-                className="input text-center text-2xl font-bold tracking-[0.4em]"
+                className="taker-input text-center text-2xl font-bold tracking-[0.4em] tabular-nums"
                 placeholder="0000"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-olivecharcoal mb-1">
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
                 Actual Meals Handed Over (max {otpTarget.allocated_meals})
               </label>
               <input
                 type="number"
                 min={0}
                 max={otpTarget.allocated_meals}
-                className="input font-semibold"
+                className="taker-input font-semibold tabular-nums"
                 value={actualMeals}
                 onChange={(e) => setActualMeals(e.target.value)}
               />
               {Number(actualMeals) < otpTarget.allocated_meals && (
-                <p className="mt-1 text-[11px] text-bronze-dark">This will be recorded as a partial handover.</p>
+                <p className="mt-1.5 text-[11px] text-[var(--warning)]">
+                  This will be recorded as a partial handover.
+                </p>
               )}
             </div>
-            <button type="submit" className="btn-bronze w-full">Complete &amp; Verify Handover</button>
+            <button type="submit" className="taker-btn-primary w-full">
+              Complete &amp; Verify Handover
+            </button>
           </form>
         </div>
       )}
 
       {/* Digital Receipt Modal */}
       {receipt && (
-        <div className="fixed inset-0 z-50 bg-olivecharcoal/40 flex items-center justify-center p-4">
-          <div className="provider-card p-6 w-full max-w-md space-y-4 bg-cornsilk">
-            <div className="flex justify-between items-start border-b border-[#E6DFC5] pb-3">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="taker-card-static p-6 w-full max-w-md space-y-4 !bg-[#101716] !border-[var(--border-hover)]">
+            <div className="flex justify-between items-start border-b border-[var(--border)] pb-3">
               <div>
-                <p className="text-[10px] font-mono uppercase tracking-wider text-muted">{receipt.receipt_no}</p>
-                <h3 className="font-display text-2xl font-bold text-olivecharcoal">Handover Receipt</h3>
+                <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                  {receipt.receipt_no}
+                </p>
+                <h3 className="font-display text-2xl font-bold text-[var(--text-primary)]">
+                  Handover Receipt
+                </h3>
               </div>
-              <button onClick={() => setReceipt(null)}><X className="h-5 w-5 text-muted" /></button>
+              <button
+                onClick={() => setReceipt(null)}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between"><span className="text-muted">Batch</span><strong>{receipt.batch_title}</strong></div>
-              <div className="flex justify-between"><span className="text-muted">Provider</span><strong>{receipt.provider_name}</strong></div>
-              <div className="flex justify-between"><span className="text-muted">Recipient</span><strong>{receipt.taker_name}</strong></div>
-              <div className="flex justify-between"><span className="text-muted">Allocated</span><strong>{receipt.allocated_meals} meals</strong></div>
-              <div className="flex justify-between"><span className="text-muted">Collected</span><strong className="text-sage-dark">{receipt.collected_meals} meals</strong></div>
-              <div className="flex justify-between"><span className="text-muted">Timestamp</span><span>{formatFriendlyDate(receipt.collected_at)}</span></div>
+            <div className="space-y-2.5 text-sm">
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--text-muted)]">Batch</span>
+                <strong className="text-[var(--text-primary)] text-right">{receipt.batch_title}</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--text-muted)]">Provider</span>
+                <strong className="text-[var(--text-primary)] text-right">{receipt.provider_name}</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--text-muted)]">Recipient</span>
+                <strong className="text-[var(--text-primary)] text-right">{receipt.taker_name}</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--text-muted)]">Allocated</span>
+                <strong className="text-[var(--text-primary)] tabular-nums">{receipt.allocated_meals} meals</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--text-muted)]">Collected</span>
+                <strong className="text-[var(--primary)] tabular-nums">{receipt.collected_meals} meals</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--text-muted)]">Timestamp</span>
+                <span className="text-[var(--text-secondary)]">{formatFriendlyDate(receipt.collected_at)}</span>
+              </div>
             </div>
-            <div className="rounded-xl bg-[#E2EAD1] px-3.5 py-2 text-xs font-semibold text-[#3F5328] flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4" /> OTP Verified Handover
+            <div className="taker-alert-ok flex items-center gap-2 font-semibold !text-xs">
+              <ShieldCheck className="h-4 w-4 text-[var(--primary)]" /> OTP Verified Handover
             </div>
-            <button onClick={() => window.print()} className="btn-secondary w-full">Print / Save PDF</button>
+            <button onClick={() => window.print()} className="taker-btn-secondary w-full">
+              Print / Save PDF
+            </button>
           </div>
         </div>
       )}
