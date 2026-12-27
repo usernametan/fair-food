@@ -42,11 +42,23 @@ const config: Config = {
       },
       fontFamily: {
         display: ["var(--font-manrope)", "Manrope", "system-ui", "sans-serif"],
+        editorial: ["var(--font-serif-display)", "Georgia", "serif"],
+        brand: ["var(--font-fraunces)", "Georgia", "serif"],
         sans: ["var(--font-inter)", "Inter", "system-ui", "sans-serif"],
       },
       boxShadow: {
         editorial: "0 1px 2px rgba(65,70,56,0.04), 0 8px 24px -12px rgba(65,70,56,0.09)",
         soft: "0 2px 10px rgba(65,70,56,0.06)",
+      },
+      keyframes: {
+        shine: {
+          "0%": { backgroundPosition: "0% 0%" },
+          "50%": { backgroundPosition: "100% 100%" },
+          "100%": { backgroundPosition: "0% 0%" },
+        },
+      },
+      animation: {
+        shine: "shine var(--duration, 10s) infinite linear",
       },
     },
   },

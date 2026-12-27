@@ -10,8 +10,14 @@ export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
 
-  // Provider & Taker Portals own their dedicated persistent left sidebar shells
-  if (pathname?.startsWith("/provider") || pathname?.startsWith("/taker")) {
+  // Home, Auth login screens, and Provider/Taker Portals own their full-bleed layouts
+  if (
+    pathname === "/" ||
+    pathname?.startsWith("/login") ||
+    pathname === "/admin/login" ||
+    pathname?.startsWith("/provider") ||
+    pathname?.startsWith("/taker")
+  ) {
     return null;
   }
 

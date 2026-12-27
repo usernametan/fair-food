@@ -4,7 +4,13 @@ import { usePathname } from "next/navigation";
 
 export function PageContainer({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  if (pathname?.startsWith("/provider") || pathname?.startsWith("/taker")) {
+  if (
+    pathname === "/" ||
+    pathname?.startsWith("/login") ||
+    pathname === "/admin/login" ||
+    pathname?.startsWith("/provider") ||
+    pathname?.startsWith("/taker")
+  ) {
     return <main>{children}</main>;
   }
   return (
