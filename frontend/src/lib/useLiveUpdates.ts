@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { WS_BASE } from "@/lib/api";
+import { getWsUrl } from "@/lib/api";
 
 export function useLiveUpdates(onEvent: () => void) {
   const ref = useRef(onEvent);
@@ -15,7 +15,7 @@ export function useLiveUpdates(onEvent: () => void) {
     const connect = () => {
       if (!alive) return;
       try {
-        ws = new WebSocket(`${WS_BASE}/ws`);
+        ws = new WebSocket(getWsUrl("/ws"));
         ws.onmessage = () => ref.current();
         ws.onclose = () => {
           if (alive) timer = setTimeout(connect, 4000);

@@ -1,7 +1,22 @@
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
-export const WS_BASE = process.env.NEXT_PUBLIC_WS_URL || "ws://127.0.0.1:8000";
+const configuredApiBase = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, "");
+const configuredWsBase = process.env.NEXT_PUBLIC_WS_URL?.trim().replace(/\/+$/, "");
+
+// Default to same-origin relative URLs so Vercel Services (and `vercel dev`)
+// route /api/*, /uploads/*, and /ws through top-level rewrites in vercel.json.
+// For standalone two-server local dev (next dev + uvicorn), set
+// NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 and NEXT_PUBLIC_WS_URL=ws://127.0.0.1:8000.
+export const API_BASE = configuredApiBase || "";
+export const WS_BASE = configuredWsBase || "";
 export const TOKEN_KEY = "fairfood_token";
 export const REFRESH_TOKEN_KEY = "fairfood_refresh_token";
+
+export function getWsUrl(path: string): string {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (WS_BASE) return `${WS_BASE}${normalizedPath}`;
+  if (typeof window === "undefined") return normalizedPath;
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${protocol}//${window.location.host}${normalizedPath}`;
+}
 
 let refreshInFlight: Promise<string | null> | null = null;
 
