@@ -124,6 +124,8 @@ class AdminBatchDetail(BaseModel):
     pickup_end: datetime
     request_window_ends_at: datetime
     pickup_address: str
+    latitude: float
+    longitude: float
     safety_confirmed: bool
     auto_allocate_paused: bool
     status: BatchStatus
@@ -138,6 +140,8 @@ class AdminProviderSummary(BaseModel):
     email: str
     organization_name: str
     provider_type: ProviderType
+    latitude: float
+    longitude: float
     is_active: bool
     quality_score: float
     rating_count: int
@@ -151,6 +155,8 @@ class AdminTakerSummary(BaseModel):
     email: str
     organization_name: str
     taker_type: TakerType
+    latitude: float
+    longitude: float
     is_active: bool
     is_verified: bool
     service_radius_km: float
@@ -172,10 +178,15 @@ class AdminIssueItem(BaseModel):
 class AdminKpis(BaseModel):
     total_batches: int
     open_batches: int
+    pending_requests: int
+    awaiting_confirmation: int
     active_allocations: int
     completed_allocations: int
+    total_meals_listed: int
     total_meals_allocated: int
     total_meals_collected: int
+    utilization_pct: float
+    fairness_disparity_g: float
     reported_issues_count: int
 
 

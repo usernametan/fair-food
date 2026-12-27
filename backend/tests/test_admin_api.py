@@ -159,6 +159,11 @@ def test_admin_live_overview_rbac_kpis_scores_and_reported_issues(
     assert live["kpis"]["completed_allocations"] == 1
     assert live["kpis"]["total_meals_allocated"] == 40
     assert live["kpis"]["total_meals_collected"] == 40
+    assert live["kpis"]["total_meals_listed"] == 40
+    assert live["kpis"]["utilization_pct"] == 100.0
+    assert live["kpis"]["pending_requests"] == 0
+    assert live["kpis"]["awaiting_confirmation"] == 0
+    assert live["kpis"]["fairness_disparity_g"] == 0.0
     assert live["kpis"]["reported_issues_count"] == 1
 
     # Admin has full visibility into engine config, solver score breakdown, and OTP
@@ -167,6 +172,8 @@ def test_admin_live_overview_rbac_kpis_scores_and_reported_issues(
 
     assert len(live["batches"]) == 1
     batch_detail = live["batches"][0]
+    assert batch_detail["latitude"] == 12.972
+    assert batch_detail["longitude"] == 77.608
     assert len(batch_detail["requests"]) == 1
     assert len(batch_detail["allocations"]) == 1
     alloc_detail = batch_detail["allocations"][0]

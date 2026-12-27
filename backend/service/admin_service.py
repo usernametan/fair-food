@@ -33,7 +33,7 @@ from service.allocator import (
     log_audit,
     sync_batch_quantity_and_status,
 )
-from service.fairness import record_fairness_delta
+from service.fairness import compute_decayed_fairness_scores, record_fairness_delta
 from service.notifications import create_notification
 from service.realtime import realtime_hub
 from service.routing import estimate_route
@@ -101,6 +101,8 @@ def _serialize_admin_batch(db: Session, batch: FoodBatch) -> AdminBatchDetail:
         pickup_end=batch.pickup_end,
         request_window_ends_at=batch.request_window_ends_at,
         pickup_address=batch.pickup_address,
+        latitude=batch.latitude,
+        longitude=batch.longitude,
         safety_confirmed=batch.safety_confirmed,
         auto_allocate_paused=batch.auto_allocate_paused,
         status=batch.status,
@@ -120,9 +122,37 @@ def admin_get_live(db: Session) -> AdminLiveResponse:
     takers = user_repo.list_all_takers(db)
     issues = engine_repo.list_reported_issues(db)
 
+    total_meals_listed = sum(b.total_quantity for b in batches)
+    total_meals_collected = sum(
+        a.collected_meals or 0
+        for a in all_allocs
+        if a.status == AllocationStatus.collected
+    )
+    pending_requests = sum(
+        1
+        for b in batches
+        for r in batch_repo.list_requests_for_batch(db, b.id)
+        if r.status.value == "pending"
+    )
+    awaiting_confirmation = sum(
+        1 for a in all_allocs if a.status == AllocationStatus.awaiting_confirmation
+    )
+    utilization_pct = (
+        round((total_meals_collected / total_meals_listed) * 100.0, 1)
+        if total_meals_listed > 0
+        else 0.0
+    )
+    fairness_map = compute_decayed_fairness_scores(db, takers, config) if takers else {}
+    disparity_g = 0.0
+    if len(fairness_map) >= 2:
+        gaps = [m.share_gap for m in fairness_map.values()]
+        disparity_g = round(max(gaps) - min(gaps), 4)
+
     kpis = AdminKpis(
         total_batches=len(batches),
         open_batches=sum(1 for b in batches if b.status == BatchStatus.open),
+        pending_requests=pending_requests,
+        awaiting_confirmation=awaiting_confirmation,
         active_allocations=sum(
             1
             for a in all_allocs
@@ -132,16 +162,15 @@ def admin_get_live(db: Session) -> AdminLiveResponse:
         completed_allocations=sum(
             1 for a in all_allocs if a.status == AllocationStatus.collected
         ),
+        total_meals_listed=total_meals_listed,
         total_meals_allocated=sum(
             a.allocated_meals
             for a in all_allocs
             if a.status in allocation_repo.ACTIVE_ALLOCATION_STATUSES
         ),
-        total_meals_collected=sum(
-            a.collected_meals or 0
-            for a in all_allocs
-            if a.status == AllocationStatus.collected
-        ),
+        total_meals_collected=total_meals_collected,
+        utilization_pct=utilization_pct,
+        fairness_disparity_g=disparity_g,
         reported_issues_count=len(issues),
     )
 
@@ -155,6 +184,8 @@ def admin_get_live(db: Session) -> AdminLiveResponse:
                 email=user.email if user else "",
                 organization_name=p.organization_name,
                 provider_type=p.provider_type,
+                latitude=p.latitude,
+                longitude=p.longitude,
                 is_active=user.is_active if user else False,
                 quality_score=p.quality_score,
                 rating_count=p.rating_count,
@@ -173,6 +204,8 @@ def admin_get_live(db: Session) -> AdminLiveResponse:
                 email=user.email if user else "",
                 organization_name=t.organization_name,
                 taker_type=t.taker_type,
+                latitude=t.latitude,
+                longitude=t.longitude,
                 is_active=user.is_active if user else False,
                 is_verified=t.is_verified,
                 service_radius_km=t.service_radius_km,
