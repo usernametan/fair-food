@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { apiFetch, TOKEN_KEY } from "@/lib/api";
+import { apiFetch, REFRESH_TOKEN_KEY, TOKEN_KEY } from "@/lib/api";
 import type { User, UserRole } from "@/lib/types";
 
 interface AuthCtx {
@@ -28,13 +28,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .then(setUser)
       .catch(() => {
         localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(REFRESH_TOKEN_KEY);
         setUser(null);
       })
       .finally(() => setLoading(false));
   }, []);
 
   const login = async (email: string, password: string, expectedRole?: UserRole) => {
-    const data = await apiFetch<{ access_token: string; user: User }>(
+    const data = await apiFetch<{ access_token: string; refresh_token?: string; user: User }>(
       "/api/v1/auth/login",
       {
         method: "POST",
@@ -43,23 +44,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       false
     );
     localStorage.setItem(TOKEN_KEY, data.access_token);
+    if (data.refresh_token) localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
     setUser(data.user);
     return data.user;
   };
 
   const register = async (payload: Record<string, unknown>) => {
-    const data = await apiFetch<{ access_token: string; user: User }>(
+    const data = await apiFetch<{ access_token: string; refresh_token?: string; user: User }>(
       "/api/v1/auth/register",
       { method: "POST", body: JSON.stringify(payload) },
       false
     );
     localStorage.setItem(TOKEN_KEY, data.access_token);
+    if (data.refresh_token) localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
     setUser(data.user);
     return data.user;
   };
 
   const logout = () => {
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
     setUser(null);
   };
 

@@ -1,11 +1,52 @@
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 export const WS_BASE = process.env.NEXT_PUBLIC_WS_URL || "ws://127.0.0.1:8000";
 export const TOKEN_KEY = "fairfood_token";
+export const REFRESH_TOKEN_KEY = "fairfood_refresh_token";
+
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+  if (!refreshToken) return null;
+
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+        if (!res.ok) {
+          localStorage.removeItem(TOKEN_KEY);
+          localStorage.removeItem(REFRESH_TOKEN_KEY);
+          return null;
+        }
+        const data = (await res.json()) as {
+          access_token: string;
+          refresh_token?: string;
+        };
+        localStorage.setItem(TOKEN_KEY, data.access_token);
+        if (data.refresh_token) {
+          localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
+        }
+        return data.access_token;
+      } catch {
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
 
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
-  auth = true
+  auth = true,
+  _retried = false
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
   if (!headers.has("Content-Type") && options.body) {
@@ -16,6 +57,12 @@ export async function apiFetch<T>(
     if (token) headers.set("Authorization", `Bearer ${token}`);
   }
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  if (res.status === 401 && auth && !_retried && path !== "/api/v1/auth/refresh") {
+    const newToken = await refreshAccessToken();
+    if (newToken) {
+      return apiFetch<T>(path, options, auth, true);
+    }
+  }
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
     try {

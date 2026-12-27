@@ -21,6 +21,7 @@ export default function CollectionHistoryPage() {
   const [rows, setRows] = useState<HistRow[]>([]);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
+  const [err, setErr] = useState("");
 
   const load = useCallback(async () => {
     const p = new URLSearchParams();
@@ -35,17 +36,32 @@ export default function CollectionHistoryPage() {
   }, [load]);
 
   const exportCsv = async () => {
-    const token = localStorage.getItem(TOKEN_KEY);
-    const res = await fetch(`${API_BASE}/api/v1/taker/history/export`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "fairfood-collections.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    setErr("");
+    try {
+      const token = localStorage.getItem(TOKEN_KEY);
+      const res = await fetch(`${API_BASE}/api/v1/taker/history/export`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        let msg = `Export failed (${res.status})`;
+        try {
+          const b = await res.json();
+          msg = b.detail || msg;
+        } catch {
+          // ignore
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "fairfood-collections.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not export CSV");
+    }
   };
 
   return (
@@ -59,6 +75,8 @@ export default function CollectionHistoryPage() {
           <Download className="h-4 w-4" /> Export CSV
         </button>
       </div>
+
+      {err && <div className="rounded-[14px] bg-[#EED9D0] border border-[#D9B1A1] px-4 py-3 text-sm text-[#84432C]">{err}</div>}
 
       <div className="rounded-[18px] bg-taker-surface border border-taker-brown/12 p-4 flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[200px]">

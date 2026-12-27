@@ -21,6 +21,7 @@ export default function DonationHistoryPage() {
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
+  const [err, setErr] = useState("");
 
   const load = useCallback(async () => {
     const p = new URLSearchParams();
@@ -35,17 +36,32 @@ export default function DonationHistoryPage() {
   }, [load]);
 
   const exportCsv = async () => {
-    const token = localStorage.getItem(TOKEN_KEY);
-    const res = await fetch(`${API_BASE}/api/v1/provider/history/export`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "fairfood-donations.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    setErr("");
+    try {
+      const token = localStorage.getItem(TOKEN_KEY);
+      const res = await fetch(`${API_BASE}/api/v1/provider/history/export`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        let msg = `Export failed (${res.status})`;
+        try {
+          const b = await res.json();
+          msg = b.detail || msg;
+        } catch {
+          // ignore
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "fairfood-donations.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not export CSV");
+    }
   };
 
   return (
@@ -63,6 +79,8 @@ export default function DonationHistoryPage() {
           <Download className="h-4 w-4" /> Export CSV
         </button>
       </div>
+
+      {err && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-terracotta">{err}</div>}
 
       <div className="provider-card p-4 flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[200px]">
