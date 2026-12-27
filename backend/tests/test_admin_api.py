@@ -222,6 +222,14 @@ def test_admin_engine_config_audit_logs_and_user_suspension(
     )
     assert zero_weights.status_code == 400
 
+    # Reject handover_buffer_minutes = 0 to match PostgreSQL CHECK (> 0) -> 422
+    bad_buffer = client.put(
+        "/api/v1/admin/engine-config",
+        headers=a_hdr,
+        json={"handover_buffer_minutes": 0},
+    )
+    assert bad_buffer.status_code == 422
+
     # Valid update broadcasts sanitized engine_config.updated WS event
     with client.websocket_connect("/ws") as ws:
         upd_resp = client.put(

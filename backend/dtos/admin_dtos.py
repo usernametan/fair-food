@@ -43,7 +43,7 @@ class EngineConfigResponse(BaseModel):
 class EngineConfigUpdate(BaseModel):
     request_window_minutes: int | None = Field(default=None, ge=1, le=120)
     confirmation_ttl_minutes: int | None = Field(default=None, ge=1, le=60)
-    handover_buffer_minutes: int | None = Field(default=None, ge=0, le=60)
+    handover_buffer_minutes: int | None = Field(default=None, ge=1, le=60)
     weight_urgency: float | None = Field(default=None, ge=0.0, le=1.0)
     weight_demand: float | None = Field(default=None, ge=0.0, le=1.0)
     weight_fairness: float | None = Field(default=None, ge=0.0, le=1.0)

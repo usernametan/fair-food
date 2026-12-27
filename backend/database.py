@@ -6,7 +6,7 @@ from collections.abc import Generator
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import DateTime, Select, create_engine, event
+from sqlalchemy import DateTime, Select, create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.types import TypeDecorator
@@ -92,3 +92,19 @@ def with_row_lock(stmt: Select[Any], db: Session) -> Select[Any]:
     if bind is not None and bind.dialect.name != "sqlite":
         return stmt.with_for_update()
     return stmt
+
+
+def apply_rls_context(db: Session, *, user_id: int | None, role: str) -> None:
+    """Set transaction-local PostgreSQL RLS GUCs (safe no-op on SQLite)."""
+    bind = db.get_bind()
+    if bind is None or bind.dialect.name != "postgresql":
+        return
+    uid_str = "" if user_id is None else str(int(user_id))
+    db.execute(
+        text("SELECT set_config('app.current_user_id', :uid, true)"),
+        {"uid": uid_str},
+    )
+    db.execute(
+        text("SELECT set_config('app.current_role', :role, true)"),
+        {"role": role.strip().lower()},
+    )

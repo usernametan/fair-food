@@ -47,6 +47,7 @@ class BatchStatus(str, Enum):
 class RequestStatus(str, Enum):
     pending = "pending"
     allocated = "allocated"
+    partially_allocated = "partially_allocated"
     not_selected = "not_selected"
     withdrawn = "withdrawn"
 
