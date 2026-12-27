@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -11,14 +11,22 @@ from dtos.auth_dtos import FeedbackResponse, NotificationResponse
 from dtos.provider_dtos import (
     BatchCreateRequest,
     HandoverRequest,
+    ImageUploadResponse,
     NoShowRequest,
     ProviderActionResponse,
+    ProviderAllocationListItem,
     ProviderAnalyticsResponse,
+    ProviderBatchCancelRequest,
+    ProviderBatchDetailResponse,
     ProviderBatchResponse,
+    ProviderBatchUpdateRequest,
     ProviderDashboardResponse,
     ProviderFeedbackItem,
     ProviderFeedbackRequest,
     ProviderHistoryItem,
+    ProviderProfileDetail,
+    ProviderProfileUpdateRequest,
+    ProviderReceiptResponse,
 )
 from models import User, UserRole
 from security import require_roles
@@ -47,6 +55,80 @@ def create_batch(
     db: Session = Depends(get_db),
 ) -> ProviderBatchResponse:
     return provider_service.provider_create_batch(db, current_user, payload)
+
+
+@router.get("/batches/{batch_id}", response_model=ProviderBatchDetailResponse)
+def get_batch_detail(
+    batch_id: int,
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> ProviderBatchDetailResponse:
+    return provider_service.provider_get_batch_detail(db, current_user, batch_id)
+
+
+@router.put("/batches/{batch_id}", response_model=ProviderBatchResponse)
+def update_batch(
+    batch_id: int,
+    payload: ProviderBatchUpdateRequest,
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> ProviderBatchResponse:
+    return provider_service.provider_update_batch(db, current_user, batch_id, payload)
+
+
+@router.post("/batches/{batch_id}/cancel", response_model=ProviderBatchResponse)
+def cancel_batch(
+    batch_id: int,
+    payload: ProviderBatchCancelRequest | None = None,
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> ProviderBatchResponse:
+    return provider_service.provider_cancel_batch(db, current_user, batch_id, payload)
+
+
+@router.get("/allocations", response_model=list[ProviderAllocationListItem])
+def list_allocations(
+    status_filter: str | None = Query(default=None, alias="status"),
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> list[ProviderAllocationListItem]:
+    return provider_service.provider_list_allocations(
+        db, current_user, status_filter=status_filter
+    )
+
+
+@router.get("/allocations/{allocation_id}/receipt", response_model=ProviderReceiptResponse)
+def get_allocation_receipt(
+    allocation_id: int,
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> ProviderReceiptResponse:
+    return provider_service.provider_get_receipt(db, current_user, allocation_id)
+
+
+@router.get("/profile", response_model=ProviderProfileDetail)
+def get_profile(
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> ProviderProfileDetail:
+    return provider_service.provider_get_profile(db, current_user)
+
+
+@router.put("/profile", response_model=ProviderProfileDetail)
+def update_profile(
+    payload: ProviderProfileUpdateRequest,
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> ProviderProfileDetail:
+    return provider_service.provider_update_profile(db, current_user, payload)
+
+
+@router.post("/uploads/image", response_model=ImageUploadResponse, status_code=status.HTTP_201_CREATED)
+async def upload_image(
+    file: UploadFile = File(...),
+    _current_user: User = Depends(require_roles(UserRole.provider)),
+) -> ImageUploadResponse:
+    return await provider_service.provider_upload_image(file)
 
 
 @router.post("/allocations/{allocation_id}/handover", response_model=ProviderActionResponse)

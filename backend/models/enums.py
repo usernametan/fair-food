@@ -35,6 +35,7 @@ class UrgencyLevel(str, Enum):
 
 
 class BatchStatus(str, Enum):
+    draft = "draft"
     open = "open"
     partially_allocated = "partially_allocated"
     allocated = "allocated"

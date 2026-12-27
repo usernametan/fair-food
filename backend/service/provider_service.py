@@ -6,9 +6,11 @@ from collections import defaultdict
 import csv
 from datetime import datetime, timedelta, timezone
 import io
+from pathlib import Path
 import secrets
+from uuid import uuid4
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from config import settings
@@ -16,15 +18,21 @@ from database import utcnow
 from dtos.auth_dtos import FeedbackResponse
 from dtos.provider_dtos import (
     BatchCreateRequest,
+    BatchEventItem,
     CategoryMealPoint,
     HandoverRequest,
+    ImageUploadResponse,
     MilestoneItem,
     MonthlyMealPoint,
     NoShowRequest,
     ProviderActionResponse,
+    ProviderAllocationListItem,
     ProviderAnalyticsResponse,
     ProviderAssignedAllocation,
+    ProviderBatchCancelRequest,
+    ProviderBatchDetailResponse,
     ProviderBatchResponse,
+    ProviderBatchUpdateRequest,
     ProviderDashboardActiveBatch,
     ProviderDashboardActivityItem,
     ProviderDashboardBatchAlloc,
@@ -33,6 +41,9 @@ from dtos.provider_dtos import (
     ProviderFeedbackItem,
     ProviderFeedbackRequest,
     ProviderHistoryItem,
+    ProviderProfileDetail,
+    ProviderProfileUpdateRequest,
+    ProviderReceiptResponse,
 )
 from models import (
     Allocation,
@@ -164,7 +175,7 @@ def provider_list_batches(
 def provider_create_batch(
     db: Session, user: User, payload: BatchCreateRequest
 ) -> ProviderBatchResponse:
-    if not payload.safety_confirmed:
+    if not payload.save_as_draft and not payload.safety_confirmed:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Food safety confirmation is required before publishing a batch",
@@ -188,6 +199,7 @@ def provider_create_batch(
     provider = _require_provider_profile(db, user)
     config = engine_repo.get_or_create_engine_config(db)
     window_end = min(now + timedelta(minutes=config.request_window_minutes), pickup_end)
+    initial_status = BatchStatus.draft if payload.save_as_draft else BatchStatus.open
 
     batch = batch_repo.create_batch(
         db,
@@ -207,19 +219,21 @@ def provider_create_batch(
             description=payload.description,
             handling_notes=payload.handling_notes,
             photo_url=payload.photo_url,
-            safety_confirmed=True,
+            safety_confirmed=payload.safety_confirmed,
             auto_allocate_paused=False,
-            status=BatchStatus.open,
+            status=initial_status,
         ),
     )
 
     log_audit(
         db,
-        action="batch.created",
+        action="batch.draft_created" if payload.save_as_draft else "batch.created",
         target_type="food_batch",
         target_id=batch.id,
         actor=user,
-        reason="Provider published surplus food batch",
+        reason="Provider saved surplus draft"
+        if payload.save_as_draft
+        else "Provider published surplus food batch",
         details={
             "total_quantity": batch.total_quantity,
             "dietary_type": batch.dietary_type.value,
@@ -229,9 +243,10 @@ def provider_create_batch(
     db.commit()
     db.refresh(batch)
 
-    realtime_hub.publish_sync(
-        "batch.created", {"batch_id": batch.id, "status": batch.status.value}
-    )
+    if not payload.save_as_draft:
+        realtime_hub.publish_sync(
+            "batch.created", {"batch_id": batch.id, "status": batch.status.value}
+        )
     return _serialize_provider_batch(db, batch)
 
 
@@ -678,3 +693,268 @@ def provider_list_feedback(db: Session, user: User) -> list[ProviderFeedbackItem
             )
         )
     return out
+
+
+UPLOADS_DIR = Path(__file__).resolve().parent.parent / "uploads"
+ALLOWED_IMAGE_TYPES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+}
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+def _require_owned_batch(db: Session, batch_id: int, provider: ProviderProfile) -> FoodBatch:
+    batch = batch_repo.get_batch_by_id(db, batch_id, for_update=True)
+    if batch is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Food batch not found")
+    if batch.provider_id != provider.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Batch does not belong to your organization",
+        )
+    return batch
+
+
+def provider_get_batch_detail(
+    db: Session, user: User, batch_id: int
+) -> ProviderBatchDetailResponse:
+    provider = _require_provider_profile(db, user)
+    batch = _require_owned_batch(db, batch_id, provider)
+    base = _serialize_provider_batch(db, batch)
+    events: list[BatchEventItem] = [
+        BatchEventItem(
+            id=1,
+            title="Batch Created",
+            description=f"{batch.total_quantity} meals listed ({batch.status.value.replace('_', ' ')}).",
+            created_at=batch.created_at,
+        )
+    ]
+    if base.request_count > 0:
+        events.append(
+            BatchEventItem(
+                id=2,
+                title="Requests Received",
+                description=f"{base.request_count} eligible request(s) submitted during window.",
+                created_at=batch.created_at,
+            )
+        )
+    for idx, alloc in enumerate(base.assigned_allocations, start=3):
+        events.append(
+            BatchEventItem(
+                id=idx,
+                title=f"Allocation {alloc.status.value.replace('_', ' ').title()}",
+                description=f"{alloc.allocated_meals} meals assigned to {alloc.taker_organization}.",
+                created_at=alloc.collected_at or alloc.confirmed_at or batch.created_at,
+            )
+        )
+    return ProviderBatchDetailResponse(**base.model_dump(), events=events)
+
+
+def provider_update_batch(
+    db: Session, user: User, batch_id: int, payload: ProviderBatchUpdateRequest
+) -> ProviderBatchResponse:
+    provider = _require_provider_profile(db, user)
+    batch = _require_owned_batch(db, batch_id, provider)
+    if payload.title is not None:
+        batch.title = payload.title.strip()
+    if payload.description is not None:
+        batch.description = payload.description
+    if payload.handling_notes is not None:
+        batch.handling_notes = payload.handling_notes
+    if payload.photo_url is not None:
+        batch.photo_url = payload.photo_url
+    if payload.safety_confirmed is not None:
+        batch.safety_confirmed = payload.safety_confirmed
+
+    published = False
+    if payload.publish and batch.status == BatchStatus.draft:
+        if not batch.safety_confirmed:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Food safety confirmation is required before publishing",
+            )
+        now = utcnow()
+        config = engine_repo.get_or_create_engine_config(db)
+        batch.status = BatchStatus.open
+        batch.request_window_ends_at = min(
+            now + timedelta(minutes=config.request_window_minutes), batch.pickup_end
+        )
+        published = True
+
+    log_audit(
+        db,
+        action="batch.published" if published else "batch.updated",
+        target_type="food_batch",
+        target_id=batch.id,
+        actor=user,
+        reason="Provider updated batch details",
+    )
+    db.commit()
+    db.refresh(batch)
+    if published:
+        realtime_hub.publish_sync(
+            "batch.created", {"batch_id": batch.id, "status": batch.status.value}
+        )
+    return _serialize_provider_batch(db, batch)
+
+
+def provider_cancel_batch(
+    db: Session, user: User, batch_id: int, payload: ProviderBatchCancelRequest | None = None
+) -> ProviderBatchResponse:
+    provider = _require_provider_profile(db, user)
+    batch = _require_owned_batch(db, batch_id, provider)
+    if batch.status in (BatchStatus.completed, BatchStatus.cancelled):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot cancel a batch in status '{batch.status.value}'",
+        )
+    reason = (payload.reason if payload else "Cancelled by provider").strip()
+    active_allocs = allocation_repo.list_allocations_for_batch(db, batch.id, active_only=True)
+    for alloc in active_allocs:
+        if alloc.status != AllocationStatus.collected:
+            alloc.status = AllocationStatus.cancelled
+            alloc.failure_reason = reason
+            # Provider-side cancellation must never penalize takers.
+            alloc.avoidable_taker_failure = False
+            taker = user_repo.get_taker_by_id(db, alloc.taker_id)
+            if taker is not None:
+                create_notification(
+                    db,
+                    user_id=taker.user_id,
+                    title="Batch Cancelled by Provider",
+                    body=f"'{batch.title}' was cancelled. Your reliability score is unaffected.",
+                    notif_type="batch_cancelled",
+                )
+    batch.status = BatchStatus.cancelled
+    log_audit(
+        db,
+        action="batch.cancelled",
+        target_type="food_batch",
+        target_id=batch.id,
+        actor=user,
+        reason=reason,
+    )
+    db.commit()
+    db.refresh(batch)
+    realtime_hub.publish_sync(
+        "allocation.updated", {"batch_id": batch.id, "status": batch.status.value}
+    )
+    return _serialize_provider_batch(db, batch)
+
+
+def provider_list_allocations(
+    db: Session, user: User, *, status_filter: str | None = None
+) -> list[ProviderAllocationListItem]:
+    provider = _require_provider_profile(db, user)
+    batches = batch_repo.list_batches_by_provider(db, provider.id)
+    want = status_filter.strip().lower() if status_filter and status_filter.lower() != "all" else None
+    items: list[ProviderAllocationListItem] = []
+    for batch in batches:
+        # Strict privacy rule: hide allocated taker info while batch is open.
+        if batch.status == BatchStatus.open:
+            continue
+        for alloc in allocation_repo.list_allocations_for_batch(db, batch.id):
+            if want and alloc.status.value != want:
+                continue
+            taker = user_repo.get_taker_by_id(db, alloc.taker_id)
+            is_rated = (
+                engine_repo.get_feedback_by_allocation_and_author(db, alloc.id, user.id)
+                is not None
+            )
+            items.append(
+                ProviderAllocationListItem(
+                    id=alloc.id,
+                    batch_id=batch.id,
+                    batch_title=batch.title,
+                    taker_name=taker.organization_name if taker else "Assigned Organization",
+                    taker_type=taker.taker_type.value if taker else "",
+                    taker_address=taker.address if taker else "",
+                    taker_phone=taker.contact_phone if taker else "",
+                    allocated_meals=alloc.allocated_meals,
+                    collected_meals=alloc.collected_meals,
+                    status=alloc.status,
+                    eta_minutes=round(alloc.eta_minutes or 0.0, 1),
+                    distance_km=round(alloc.distance_km or 0.0, 2),
+                    confirm_expires_at=alloc.confirm_expires_at,
+                    collected_at=alloc.collected_at,
+                    is_rated=is_rated,
+                )
+            )
+    return items
+
+
+def provider_get_receipt(
+    db: Session, user: User, allocation_id: int
+) -> ProviderReceiptResponse:
+    provider = _require_provider_profile(db, user)
+    alloc, batch = _require_owned_allocation(db, allocation_id, provider)
+    taker = user_repo.get_taker_by_id(db, alloc.taker_id)
+    collected = alloc.collected_meals or 0
+    return ProviderReceiptResponse(
+        receipt_no=f"FF-{batch.id:04d}-{alloc.id:04d}",
+        batch_id=batch.id,
+        batch_title=batch.title,
+        provider_name=provider.organization_name,
+        taker_name=taker.organization_name if taker else "",
+        allocated_meals=alloc.allocated_meals,
+        collected_meals=collected,
+        distributed_meals=alloc.distributed_meals if alloc.distributed_meals is not None else collected,
+        otp_verified=alloc.status == AllocationStatus.collected,
+        collected_at=alloc.collected_at,
+    )
+
+
+def provider_get_profile(db: Session, user: User) -> ProviderProfileDetail:
+    p = _require_provider_profile(db, user)
+    return ProviderProfileDetail(
+        organization_name=p.organization_name,
+        provider_type=p.provider_type,
+        contact_phone=p.contact_phone,
+        contact_person=user.full_name,
+        address=p.address,
+        latitude=p.latitude,
+        longitude=p.longitude,
+    )
+
+
+def provider_update_profile(
+    db: Session, user: User, payload: ProviderProfileUpdateRequest
+) -> ProviderProfileDetail:
+    p = _require_provider_profile(db, user)
+    if payload.organization_name is not None:
+        p.organization_name = payload.organization_name.strip()
+    if payload.provider_type is not None:
+        p.provider_type = payload.provider_type
+    if payload.contact_phone is not None:
+        p.contact_phone = payload.contact_phone.strip()
+    if payload.address is not None:
+        p.address = payload.address.strip()
+    if payload.latitude is not None:
+        p.latitude = payload.latitude
+    if payload.longitude is not None:
+        p.longitude = payload.longitude
+    db.commit()
+    db.refresh(p)
+    return provider_get_profile(db, user)
+
+
+async def provider_upload_image(file: UploadFile) -> ImageUploadResponse:
+    ext = ALLOWED_IMAGE_TYPES.get((file.content_type or "").lower())
+    if ext is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only PNG, JPEG, and WebP images are supported",
+        )
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty file")
+    if len(content) > MAX_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Image must be 5 MB or smaller",
+        )
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{uuid4().hex}{ext}"
+    (UPLOADS_DIR / filename).write_bytes(content)
+    return ImageUploadResponse(url=f"/uploads/{filename}")

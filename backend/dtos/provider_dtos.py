@@ -6,7 +6,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from models.enums import AllocationStatus, BatchStatus, DietaryType
+from models.enums import AllocationStatus, BatchStatus, DietaryType, ProviderType
 
 
 class BatchCreateRequest(BaseModel):
@@ -23,6 +23,7 @@ class BatchCreateRequest(BaseModel):
     handling_notes: str | None = None
     photo_url: str | None = Field(default=None, max_length=500)
     safety_confirmed: bool
+    save_as_draft: bool = False
 
     @field_validator("title", "category", "pickup_address")
     @classmethod
@@ -190,3 +191,84 @@ class ProviderFeedbackItem(BaseModel):
     communication_rating: int
     comment: str
     created_at: datetime
+
+
+class BatchEventItem(BaseModel):
+    id: int
+    title: str
+    description: str
+    created_at: datetime
+
+
+class ProviderBatchDetailResponse(ProviderBatchResponse):
+    events: list[BatchEventItem] = Field(default_factory=list)
+
+
+class ProviderBatchUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
+    handling_notes: str | None = None
+    photo_url: str | None = Field(default=None, max_length=500)
+    safety_confirmed: bool | None = None
+    publish: bool = False
+
+
+class ProviderBatchCancelRequest(BaseModel):
+    reason: str = Field(default="Cancelled by provider", max_length=500)
+
+
+class ProviderAllocationListItem(BaseModel):
+    id: int
+    batch_id: int
+    batch_title: str
+    taker_name: str
+    taker_type: str
+    taker_address: str
+    taker_phone: str
+    allocated_meals: int
+    collected_meals: int | None = None
+    status: AllocationStatus
+    eta_minutes: float
+    distance_km: float
+    confirm_expires_at: datetime | None = None
+    collected_at: datetime | None = None
+    is_rated: bool = False
+
+
+class ProviderReceiptResponse(BaseModel):
+    receipt_no: str
+    batch_id: int
+    batch_title: str
+    provider_name: str
+    taker_name: str
+    allocated_meals: int
+    collected_meals: int
+    distributed_meals: int
+    otp_verified: bool
+    collected_at: datetime | None = None
+
+
+class ProviderProfileDetail(BaseModel):
+    organization_name: str
+    provider_type: ProviderType
+    contact_phone: str
+    contact_person: str
+    address: str
+    latitude: float
+    longitude: float
+    operating_hours: str = "08:00 - 22:00"
+    pickup_instructions: str = ""
+    verification_status: str = "verified"
+
+
+class ProviderProfileUpdateRequest(BaseModel):
+    organization_name: str | None = Field(default=None, min_length=1, max_length=255)
+    provider_type: ProviderType | None = None
+    contact_phone: str | None = Field(default=None, max_length=50)
+    address: str | None = Field(default=None, max_length=500)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+
+
+class ImageUploadResponse(BaseModel):
+    url: str
