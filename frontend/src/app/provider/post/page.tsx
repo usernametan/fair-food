@@ -3,10 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clock, ImagePlus, ShieldCheck, Sparkles } from "lucide-react";
-import { apiFetch, TOKEN_KEY } from "@/lib/api";
+import { API_BASE, apiFetch, TOKEN_KEY } from "@/lib/api";
 import { resolveMediaUrl } from "@/components/provider/ProviderHelpers";
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8080";
 
 export default function PostSurplusFoodPage() {
   const router = useRouter();

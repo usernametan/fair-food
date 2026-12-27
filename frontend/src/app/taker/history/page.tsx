@@ -2,10 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Download, Search } from "lucide-react";
-import { apiFetch, TOKEN_KEY } from "@/lib/api";
+import { API_BASE, apiFetch, TOKEN_KEY } from "@/lib/api";
 import { TakerEmptyState, TakerStatusPill, resolveFoodImage } from "@/components/taker/TakerHelpers";
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8080";
 
 interface HistRow {
   id: number;

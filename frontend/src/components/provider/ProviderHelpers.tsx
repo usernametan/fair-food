@@ -1,5 +1,7 @@
 "use client";
 
+import { API_BASE } from "@/lib/api";
+
 export function LeafSprig({ className = "w-24 h-24 text-sage/30" }: { className?: string }) {
   return (
     <svg viewBox="0 0 120 120" fill="none" className={`pointer-events-none select-none ${className}`} aria-hidden>
@@ -123,8 +125,7 @@ export function formatFriendlyDate(iso?: string | null) {
 export function resolveMediaUrl(url?: string | null, category?: string) {
   if (url) {
     if (url.startsWith("/uploads/")) {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8080";
-      return `${apiBase}${url}`;
+      return `${API_BASE}${url}`;
     }
     return url;
   }

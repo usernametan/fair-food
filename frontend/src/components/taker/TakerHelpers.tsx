@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Clock } from "lucide-react";
+import { API_BASE } from "@/lib/api";
 
 export function TakerStatusPill({ status }: { status: string }) {
   const styles: Record<string, string> = {
@@ -84,7 +85,7 @@ export function ServerCountdown({
 export function resolveFoodImage(url?: string | null, category?: string) {
   if (url) {
     if (url.startsWith("/uploads/")) {
-      return `${process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8080"}${url}`;
+      return `${API_BASE}${url}`;
     }
     return url;
   }

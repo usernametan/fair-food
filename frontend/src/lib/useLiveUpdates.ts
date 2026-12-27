@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-
-const WS_BASE = process.env.NEXT_PUBLIC_WS_URL || "ws://127.0.0.1:8080";
+import { WS_BASE } from "@/lib/api";
 
 export function useLiveUpdates(onEvent: () => void) {
   const ref = useRef(onEvent);
