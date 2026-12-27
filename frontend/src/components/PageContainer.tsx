@@ -7,7 +7,7 @@ export function PageContainer({ children }: { children: React.ReactNode }) {
   if (
     pathname === "/" ||
     pathname?.startsWith("/login") ||
-    pathname === "/admin/login" ||
+    pathname?.startsWith("/admin") ||
     pathname?.startsWith("/provider") ||
     pathname?.startsWith("/taker")
   ) {
