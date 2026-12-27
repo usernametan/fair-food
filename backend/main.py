@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import sys
 import threading
+import time
 
 BACKEND_DIR = Path(__file__).resolve().parent
 if str(BACKEND_DIR) not in sys.path:
@@ -31,7 +32,7 @@ from controller.ws_controller import router as ws_router
 from database import SessionLocal, init_db_tables
 from seed import seed_database
 from service.realtime import realtime_hub
-from service.scheduler import scheduler_loop
+from service.scheduler import run_scheduler_tick, scheduler_loop
 
 
 def configure_logging() -> logging.Logger:
@@ -70,6 +71,28 @@ def create_app(
     sf = session_factory or SessionLocal
     bootstrap_lock = threading.Lock()
     bootstrapped = False
+    tick_lock = threading.Lock()
+    last_tick_at = 0.0
+
+    def maybe_run_serverless_tick() -> None:
+        nonlocal last_tick_at
+        if should_run_scheduler or not settings.is_vercel:
+            return
+        now_mono = time.monotonic()
+        if now_mono - last_tick_at < max(1.0, interval):
+            return
+        if not tick_lock.acquire(blocking=False):
+            return
+        try:
+            if time.monotonic() - last_tick_at < max(1.0, interval):
+                return
+            last_tick_at = time.monotonic()
+            with sf() as db:
+                run_scheduler_tick(db)
+        except Exception:
+            logger.exception("Error during serverless on-demand scheduler tick")
+        finally:
+            tick_lock.release()
 
     def ensure_bootstrapped() -> None:
         nonlocal bootstrapped
@@ -145,6 +168,8 @@ def create_app(
     async def ensure_db_ready_middleware(request: Request, call_next):
         if init_db and not bootstrapped and request.url.path != "/health":
             ensure_bootstrapped()
+        if request.url.path.startswith("/api/"):
+            maybe_run_serverless_tick()
         return await call_next(request)
 
     uploads_dir = settings.resolve_uploads_dir()
