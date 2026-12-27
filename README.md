@@ -135,6 +135,10 @@ fair-food/
 │   ├── tests/                  # Database contract & live PG tests
 │   └── README.md               # Database load order & quick start
 ├── frontend/                   # Next.js 15 App Router web client
+│   ├── src/
+│   │   ├── app/                # Landing, /login/*, /register, /provider/*, /taker/*, /admin
+│   │   ├── components/         # Navbar, LiveMap, Countdown, portal shells & helpers
+│   │   └── lib/                # API client (JWT refresh), auth context, types, WS hook
 │   ├── package.json            # Dependencies & dev/build scripts
 │   ├── next.config.ts          # Next.js configuration
 │   ├── tailwind.config.ts      # Tailwind CSS configuration

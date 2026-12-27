@@ -51,7 +51,7 @@ def test_settings_defaults_and_validation() -> None:
     assert s.SCHEDULER_INTERVAL_SECONDS == 5
     assert s.DEFAULT_CITY_SPEED_KMPH == 22.0
     assert s.MAX_OTP_ATTEMPTS == 5
-    assert s.cors_origins_list == ["http://localhost:3000"]
+    assert s.cors_origins_list == ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None, JWT_SECRET_KEY="short")

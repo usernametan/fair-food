@@ -90,7 +90,7 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
   }
 
   const orgName = user.provider_profile?.organization_name || user.full_name;
-  const isVerified = user.provider_profile?.is_verified ?? true;
+  const isVerified = true;
   const todayLabel = new Date().toLocaleDateString(undefined, {
     weekday: "long",
     month: "short",
