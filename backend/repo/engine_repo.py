@@ -104,6 +104,16 @@ def list_taker_feedbacks(db: Session, taker_id: int) -> list[Feedback]:
     )
 
 
+def list_feedback_by_author(db: Session, author_id: int) -> list[Feedback]:
+    return list(
+        db.scalars(
+            select(Feedback)
+            .where(Feedback.author_id == author_id)
+            .order_by(Feedback.created_at.desc())
+        ).all()
+    )
+
+
 def list_reported_issues(db: Session, limit: int = 50) -> list[Feedback]:
     return list(
         db.scalars(

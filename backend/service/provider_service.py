@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+import csv
 from datetime import datetime, timedelta, timezone
+import io
 import secrets
 
 from fastapi import HTTPException, status
@@ -13,12 +16,23 @@ from database import utcnow
 from dtos.auth_dtos import FeedbackResponse
 from dtos.provider_dtos import (
     BatchCreateRequest,
+    CategoryMealPoint,
     HandoverRequest,
+    MilestoneItem,
+    MonthlyMealPoint,
     NoShowRequest,
     ProviderActionResponse,
+    ProviderAnalyticsResponse,
     ProviderAssignedAllocation,
     ProviderBatchResponse,
+    ProviderDashboardActiveBatch,
+    ProviderDashboardActivityItem,
+    ProviderDashboardBatchAlloc,
+    ProviderDashboardKpis,
+    ProviderDashboardResponse,
+    ProviderFeedbackItem,
     ProviderFeedbackRequest,
+    ProviderHistoryItem,
 )
 from models import (
     Allocation,
@@ -443,3 +457,224 @@ def provider_submit_feedback(
     db.commit()
     db.refresh(fb)
     return FeedbackResponse.model_validate(fb)
+
+
+def _compute_provider_metrics(db: Session, provider: ProviderProfile):
+    batches = batch_repo.list_batches_by_provider(db, provider.id)
+    batch_ids = [b.id for b in batches]
+    all_allocs = [
+        a for bid in batch_ids for a in allocation_repo.list_allocations_for_batch(db, bid)
+    ]
+    collected = [a for a in all_allocs if a.status == AllocationStatus.collected]
+    orgs_reached = len({a.taker_id for a in collected})
+    terminal_allocs = [
+        a
+        for a in all_allocs
+        if a.status
+        in (
+            AllocationStatus.collected,
+            AllocationStatus.no_show,
+            AllocationStatus.expired,
+            AllocationStatus.declined,
+        )
+    ]
+    completion_rate = (
+        round((len(collected) / len(terminal_allocs)) * 100.0, 1)
+        if terminal_allocs
+        else (100.0 if provider.completed_donations > 0 else 0.0)
+    )
+    monthly: dict[str, int] = defaultdict(int)
+    by_cat: dict[str, int] = defaultdict(int)
+    batch_map = {b.id: b for b in batches}
+    for alloc in collected:
+        ts = alloc.collected_at or alloc.created_at
+        key = ts.strftime("%b %Y")
+        meals = alloc.collected_meals or alloc.allocated_meals
+        monthly[key] += meals
+        b = batch_map.get(alloc.batch_id)
+        if b is not None:
+            by_cat[b.category.replace("_", " ").title()] += meals
+    if not monthly:
+        monthly[utcnow().strftime("%b %Y")] = 0
+    monthly_trend = [MonthlyMealPoint(month=m, meals=v) for m, v in monthly.items()]
+    category_distribution = [CategoryMealPoint(category=k, meals=v) for k, v in by_cat.items()]
+    return batches, collected, orgs_reached, completion_rate, monthly_trend, category_distribution
+
+
+def provider_get_dashboard(db: Session, user: User) -> ProviderDashboardResponse:
+    provider = _require_provider_profile(db, user)
+    batches, collected, orgs_reached, completion_rate, monthly_trend, _ = _compute_provider_metrics(
+        db, provider
+    )
+    active_batches_raw = [
+        b
+        for b in batches
+        if b.status in (BatchStatus.open, BatchStatus.partially_allocated, BatchStatus.allocated)
+    ]
+    active_batches: list[ProviderDashboardActiveBatch] = []
+    for b in active_batches_raw[:6]:
+        req_count = batch_repo.count_requests_for_batch(db, b.id)
+        alloc_items: list[ProviderDashboardBatchAlloc] = []
+        # Strict privacy rule: never reveal winning taker names while open.
+        if b.status != BatchStatus.open:
+            for a in allocation_repo.list_allocations_for_batch(db, b.id, active_only=True):
+                taker = user_repo.get_taker_by_id(db, a.taker_id)
+                alloc_items.append(
+                    ProviderDashboardBatchAlloc(
+                        eta_minutes=round(a.eta_minutes or 0.0, 1),
+                        taker_name=taker.organization_name if taker else "Assigned Organization",
+                    )
+                )
+        active_batches.append(
+            ProviderDashboardActiveBatch(
+                id=b.id,
+                title=b.title,
+                category=b.category,
+                dietary_type=b.dietary_type,
+                total_quantity=b.total_quantity,
+                request_count=req_count,
+                status=b.status,
+                photo_url=b.photo_url,
+                request_window_ends_at=b.request_window_ends_at,
+                allocations=alloc_items,
+            )
+        )
+
+    notifs = engine_repo.list_notifications_for_user(db, user.id, limit=8)
+    recent_activity = [
+        ProviderDashboardActivityItem(
+            id=n.id,
+            event_type=n.type,
+            title=n.title,
+            description=n.body,
+            created_at=n.created_at,
+        )
+        for n in notifs
+    ]
+
+    return ProviderDashboardResponse(
+        organization_name=provider.organization_name,
+        kpis=ProviderDashboardKpis(
+            total_meals_donated=provider.total_meals_donated,
+            total_batches=len(batches),
+            successful_pickups=len(collected),
+            active_batches=len(active_batches_raw),
+            organizations_reached=orgs_reached,
+            pickup_completion_rate=completion_rate,
+        ),
+        active_batches=active_batches,
+        recent_activity=recent_activity,
+        monthly_trend=monthly_trend,
+    )
+
+
+def provider_get_analytics(db: Session, user: User) -> ProviderAnalyticsResponse:
+    provider = _require_provider_profile(db, user)
+    _, _, orgs_reached, completion_rate, monthly_trend, category_distribution = (
+        _compute_provider_metrics(db, provider)
+    )
+    total_meals = provider.total_meals_donated
+    milestone_defs = [
+        (100, "First 100 Meals Shared"),
+        (500, "Community Helper"),
+        (1000, "Sustainability Champion"),
+        (5000, "Zero-Waste Leader"),
+    ]
+    milestones = [
+        MilestoneItem(target=t, label=lbl, achieved=total_meals >= t) for t, lbl in milestone_defs
+    ]
+    return ProviderAnalyticsResponse(
+        total_meals_donated=total_meals,
+        waste_diverted_kg=round(total_meals * 0.4, 1),
+        completed_donations=provider.completed_donations,
+        organizations_reached=orgs_reached,
+        pickup_completion_rate=completion_rate,
+        monthly_trend=monthly_trend,
+        category_distribution=category_distribution,
+        milestones=milestones,
+    )
+
+
+def provider_get_history(
+    db: Session,
+    user: User,
+    *,
+    search: str | None = None,
+    status_filter: str | None = None,
+) -> list[ProviderHistoryItem]:
+    provider = _require_provider_profile(db, user)
+    batches = batch_repo.list_batches_by_provider(db, provider.id)
+    if status_filter and status_filter.lower() != "all":
+        want = status_filter.strip().lower()
+        batches = [b for b in batches if b.status.value == want]
+    if search and search.strip():
+        needle = search.strip().lower()
+        batches = [b for b in batches if needle in b.title.lower()]
+
+    items: list[ProviderHistoryItem] = []
+    for b in batches:
+        active_allocs = (
+            []
+            if b.status == BatchStatus.open
+            else allocation_repo.list_allocations_for_batch(db, b.id, active_only=True)
+        )
+        items.append(
+            ProviderHistoryItem(
+                id=b.id,
+                title=b.title,
+                category=b.category,
+                dietary_type=b.dietary_type,
+                total_quantity=b.total_quantity,
+                allocated_total=sum(a.allocated_meals for a in active_allocs),
+                winner_count=len(active_allocs),
+                status=b.status,
+                created_at=b.created_at,
+            )
+        )
+    return items
+
+
+def provider_export_history_csv(db: Session, user: User) -> str:
+    rows = provider_get_history(db, user)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        ["Batch ID", "Title", "Category", "Dietary", "Total Meals", "Allocated", "Recipients", "Status", "Created At"]
+    )
+    for r in rows:
+        writer.writerow(
+            [
+                r.id,
+                r.title,
+                r.category,
+                r.dietary_type.value,
+                r.total_quantity,
+                r.allocated_total,
+                r.winner_count,
+                r.status.value,
+                r.created_at.isoformat(),
+            ]
+        )
+    return buf.getvalue()
+
+
+def provider_list_feedback(db: Session, user: User) -> list[ProviderFeedbackItem]:
+    _require_provider_profile(db, user)
+    rows = engine_repo.list_feedback_by_author(db, user.id)
+    out: list[ProviderFeedbackItem] = []
+    for fb in rows:
+        alloc = allocation_repo.get_allocation_by_id(db, fb.allocation_id)
+        batch = batch_repo.get_batch_by_id(db, alloc.batch_id) if alloc else None
+        taker = user_repo.get_taker_by_id(db, alloc.taker_id) if alloc else None
+        out.append(
+            ProviderFeedbackItem(
+                id=fb.id,
+                batch_title=batch.title if batch else "",
+                taker_name=taker.organization_name if taker else "",
+                punctuality_rating=fb.punctuality_rating or 0,
+                communication_rating=fb.communication_rating or 0,
+                comment=fb.comment or "",
+                created_at=fb.created_at,
+            )
+        )
+    return out

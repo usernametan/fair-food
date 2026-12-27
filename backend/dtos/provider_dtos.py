@@ -98,3 +98,95 @@ class ProviderActionResponse(BaseModel):
     batch_status: BatchStatus
     remaining_quantity: int
     message: str
+
+
+class ProviderDashboardKpis(BaseModel):
+    total_meals_donated: int
+    total_batches: int
+    successful_pickups: int
+    active_batches: int
+    organizations_reached: int
+    pickup_completion_rate: float
+
+
+class ProviderDashboardBatchAlloc(BaseModel):
+    eta_minutes: float
+    taker_name: str
+
+
+class ProviderDashboardActiveBatch(BaseModel):
+    id: int
+    title: str
+    category: str
+    dietary_type: DietaryType
+    total_quantity: int
+    request_count: int
+    status: BatchStatus
+    photo_url: str | None = None
+    request_window_ends_at: datetime
+    allocations: list[ProviderDashboardBatchAlloc] = Field(default_factory=list)
+
+
+class ProviderDashboardActivityItem(BaseModel):
+    id: int
+    event_type: str
+    title: str
+    description: str
+    created_at: datetime
+
+
+class MonthlyMealPoint(BaseModel):
+    month: str
+    meals: int
+
+
+class CategoryMealPoint(BaseModel):
+    category: str
+    meals: int
+
+
+class MilestoneItem(BaseModel):
+    target: int
+    label: str
+    achieved: bool
+
+
+class ProviderDashboardResponse(BaseModel):
+    organization_name: str
+    kpis: ProviderDashboardKpis
+    active_batches: list[ProviderDashboardActiveBatch]
+    recent_activity: list[ProviderDashboardActivityItem]
+    monthly_trend: list[MonthlyMealPoint]
+
+
+class ProviderAnalyticsResponse(BaseModel):
+    total_meals_donated: int
+    waste_diverted_kg: float
+    completed_donations: int
+    organizations_reached: int
+    pickup_completion_rate: float
+    monthly_trend: list[MonthlyMealPoint]
+    category_distribution: list[CategoryMealPoint]
+    milestones: list[MilestoneItem]
+
+
+class ProviderHistoryItem(BaseModel):
+    id: int
+    title: str
+    category: str
+    dietary_type: DietaryType
+    total_quantity: int
+    allocated_total: int
+    winner_count: int
+    status: BatchStatus
+    created_at: datetime
+
+
+class ProviderFeedbackItem(BaseModel):
+    id: int
+    batch_title: str
+    taker_name: str
+    punctuality_rating: int
+    communication_rating: int
+    comment: str
+    created_at: datetime
