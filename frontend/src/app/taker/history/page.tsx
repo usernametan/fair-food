@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Download, Search } from "lucide-react";
 import { API_BASE, apiFetch, TOKEN_KEY } from "@/lib/api";
 import { TakerEmptyState, TakerStatusPill, resolveFoodImage } from "@/components/taker/TakerHelpers";
+import { DarkSelect } from "@/components/taker/DarkSelect";
 
 interface HistRow {
   id: number;
@@ -68,37 +69,55 @@ export default function CollectionHistoryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-taker-brownDark">Collection History</h1>
-          <p className="mt-1 text-sm text-taker-brown/75">Complete record of meals collected and past pickup outcomes.</p>
+          <h1 className="font-display text-3xl sm:text-[32px] font-bold text-[var(--text-primary)] tracking-tight">
+            Collection History
+          </h1>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Complete record of meals collected and past pickup outcomes.
+          </p>
         </div>
-        <button onClick={exportCsv} className="inline-flex items-center gap-2 rounded-[12px] border border-taker-brown/20 bg-taker-surface px-4 py-2.5 text-sm font-medium text-taker-brown hover:bg-taker-tea/60 transition">
-          <Download className="h-4 w-4" /> Export CSV
+        <button onClick={exportCsv} className="taker-btn-secondary">
+          <Download className="h-4 w-4 text-[var(--primary)]" /> Export CSV
         </button>
       </div>
 
-      {err && <div className="rounded-[14px] bg-[#EED9D0] border border-[#D9B1A1] px-4 py-3 text-sm text-[#84432C]">{err}</div>}
+      {err && <div className="taker-alert-err">{err}</div>}
 
-      <div className="rounded-[18px] bg-taker-surface border border-taker-brown/12 p-4 flex flex-wrap gap-3">
+      <div className="taker-card-static p-4 flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[200px]">
-          <Search className="h-4 w-4 text-taker-brown/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input className="w-full h-11 rounded-[12px] border border-taker-brown/20 bg-taker-cream/40 pl-10 pr-3 text-sm" placeholder="Search food or provider..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Search className="h-4 w-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            className="taker-input pl-10"
+            placeholder="Search food or provider..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
         </div>
-        <select className="h-11 rounded-[12px] border border-taker-brown/20 bg-taker-cream/40 px-3 text-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="all">All Statuses</option>
-          <option value="collected">Collected</option>
-          <option value="confirmed">Confirmed</option>
-          <option value="awaiting_confirmation">Awaiting Confirmation</option>
-          <option value="declined">Declined</option>
-          <option value="expired">Expired</option>
-        </select>
+        <DarkSelect
+          value={status}
+          onChange={setStatus}
+          aria-label="Filter by status"
+          className="min-w-[190px]"
+          options={[
+            { value: "all", label: "All Statuses" },
+            { value: "collected", label: "Collected" },
+            { value: "confirmed", label: "Confirmed" },
+            { value: "awaiting_confirmation", label: "Awaiting Confirmation" },
+            { value: "declined", label: "Declined" },
+            { value: "expired", label: "Expired" },
+          ]}
+        />
       </div>
 
       {rows.length === 0 ? (
-        <TakerEmptyState title="No collection history available yet." description="Your successfully completed food collections will appear here." />
+        <TakerEmptyState
+          title="No collection history available yet."
+          description="Your successfully completed food collections will appear here."
+        />
       ) : (
-        <div className="rounded-[20px] bg-taker-surface border border-taker-brown/12 overflow-x-auto shadow-editorial">
+        <div className="taker-card-static overflow-x-auto no-scrollbar">
           <table className="w-full text-sm">
-            <thead className="bg-taker-tea/55 text-left text-xs uppercase tracking-wider text-taker-brown/80">
+            <thead className="bg-[var(--bg-sidebar)] text-left text-xs uppercase tracking-wider text-[var(--text-muted)] border-b border-[var(--border)]">
               <tr>
                 <th className="px-5 py-3.5">Food</th>
                 <th className="px-5 py-3.5">Provider</th>
@@ -108,17 +127,19 @@ export default function CollectionHistoryPage() {
                 <th className="px-5 py-3.5">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-taker-brown/10">
+            <tbody className="divide-y divide-[var(--border)]">
               {rows.map((r) => (
-                <tr key={r.id} className="hover:bg-taker-cream/60 transition">
+                <tr key={r.id} className="hover:bg-[#202A25]/60 transition">
                   <td className="px-5 py-3.5 flex items-center gap-3">
-                    <img src={resolveFoodImage(r.batch_photo_url)} alt={r.batch_title} className="h-10 w-10 rounded-lg object-cover shrink-0" />
-                    <span className="font-semibold text-taker-brownDark">{r.batch_title}</span>
+                    <img src={resolveFoodImage(r.batch_photo_url)} alt={r.batch_title} className="h-10 w-10 rounded-lg object-cover shrink-0 bg-[var(--bg-elevated)]" />
+                    <span className="font-semibold text-[var(--text-primary)]">{r.batch_title}</span>
                   </td>
-                  <td className="px-5 py-3.5 text-taker-brown/80">{r.provider_name}</td>
-                  <td className="px-5 py-3.5 font-semibold">{r.allocated_meals}</td>
-                  <td className="px-5 py-3.5 font-semibold text-[#49572B]">{r.collected_meals ?? "—"}</td>
-                  <td className="px-5 py-3.5 text-xs text-taker-brown/70">{new Date(r.collected_at || r.created_at).toLocaleDateString()}</td>
+                  <td className="px-5 py-3.5 text-[var(--text-secondary)]">{r.provider_name}</td>
+                  <td className="px-5 py-3.5 font-semibold text-[var(--text-primary)]">{r.allocated_meals}</td>
+                  <td className="px-5 py-3.5 font-semibold text-[var(--primary)]">{r.collected_meals ?? "—"}</td>
+                  <td className="px-5 py-3.5 text-xs text-[var(--text-muted)]">
+                    {new Date(r.collected_at || r.created_at).toLocaleDateString()}
+                  </td>
                   <td className="px-5 py-3.5"><TakerStatusPill status={r.status} /></td>
                 </tr>
               ))}

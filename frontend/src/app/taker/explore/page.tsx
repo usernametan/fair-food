@@ -11,6 +11,7 @@ import {
   TakerEmptyState,
   resolveFoodImage,
 } from "@/components/taker/TakerHelpers";
+import { DarkSelect } from "@/components/taker/DarkSelect";
 
 interface FeedItem {
   batch_id: number;
@@ -71,15 +72,15 @@ export default function ExploreFoodPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-taker-brownDark">
+          <h1 className="font-display text-3xl sm:text-[32px] font-bold text-[var(--text-primary)] tracking-tight">
             Explore Food
           </h1>
-          <p className="mt-1 text-sm text-taker-brown/75">
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
             Discover live surplus batches near your organization. Sorting affects view order only.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-[12px] bg-taker-tea/70 p-1 border border-taker-brown/10">
+        <div className="flex items-center gap-2.5">
+          <div className="inline-flex rounded-[12px] bg-[var(--bg-card)] p-1 border border-[var(--border)]">
             {(
               [
                 ["grid", LayoutGrid],
@@ -91,7 +92,9 @@ export default function ExploreFoodPage() {
                 key={k}
                 onClick={() => setView(k)}
                 className={`h-8 w-8 rounded-[8px] flex items-center justify-center transition ${
-                  view === k ? "bg-taker-surface text-taker-brownDark shadow-sm" : "text-taker-brown/70 hover:text-taker-brownDark"
+                  view === k
+                    ? "bg-[var(--primary)] text-[#080C0B]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
                 aria-label={`${k} view`}
               >
@@ -99,42 +102,65 @@ export default function ExploreFoodPage() {
               </button>
             ))}
           </div>
-          <button onClick={load} className="h-10 w-10 rounded-[12px] bg-taker-surface border border-taker-brown/15 flex items-center justify-center hover:bg-taker-tea/50 transition" aria-label="Refresh feed">
-            <RefreshCw className="h-4 w-4 text-taker-brown" />
+          <button
+            onClick={load}
+            className="h-10 w-10 rounded-[12px] bg-[var(--bg-card)] border border-[var(--border)] flex items-center justify-center hover:border-[var(--border-hover)] hover:bg-[var(--bg-elevated)] transition"
+            aria-label="Refresh feed"
+          >
+            <RefreshCw className="h-4 w-4 text-[var(--primary)]" />
           </button>
         </div>
       </div>
 
       {/* Search & Filters */}
-      <div className="rounded-[20px] bg-taker-surface border border-taker-brown/12 p-4 flex flex-wrap gap-3 items-center shadow-editorial">
+      <div className="taker-card-static p-4 flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="h-4 w-4 text-taker-brown/55 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="h-4 w-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
-            className="w-full h-11 rounded-[12px] border border-taker-brown/20 bg-taker-cream/40 pl-10 pr-3.5 text-sm text-taker-brownDark placeholder:text-taker-brown/50 focus:outline-none focus:ring-2 focus:ring-taker-olive"
+            className="taker-input pl-10"
             placeholder="Search food name, provider, category..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <select className="h-11 rounded-[12px] border border-taker-brown/20 bg-taker-cream/40 px-3 text-sm text-taker-brownDark" value={diet} onChange={(e) => setDiet(e.target.value)}>
-          <option value="all">All Dietary</option>
-          <option value="veg">Vegetarian</option>
-          <option value="non_veg">Non-Vegetarian</option>
-        </select>
-        <select className="h-11 rounded-[12px] border border-taker-brown/20 bg-taker-cream/40 px-3 text-sm text-taker-brownDark" value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="all">All Categories</option>
-          <option value="cooked_meals">Cooked Meals</option>
-          <option value="bakery">Bakery</option>
-          <option value="produce">Produce</option>
-          <option value="packaged">Packaged</option>
-        </select>
-        <select className="h-11 rounded-[12px] border border-taker-brown/20 bg-taker-cream/40 px-3 text-sm text-taker-brownDark" value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="ending_soon">Sort: Ending Soon</option>
-          <option value="nearest">Sort: Nearest First</option>
-          <option value="highest_qty">Sort: Highest Availability</option>
-          <option value="recent">Sort: Recently Posted</option>
-          <option value="soonest">Sort: Soonest Pickup</option>
-        </select>
+        <DarkSelect
+          value={diet}
+          onChange={setDiet}
+          aria-label="Filter by dietary type"
+          className="min-w-[155px]"
+          options={[
+            { value: "all", label: "All Dietary" },
+            { value: "veg", label: "Vegetarian" },
+            { value: "non_veg", label: "Non-Vegetarian" },
+            { value: "mixed", label: "Mixed" },
+          ]}
+        />
+        <DarkSelect
+          value={category}
+          onChange={setCategory}
+          aria-label="Filter by category"
+          className="min-w-[165px]"
+          options={[
+            { value: "all", label: "All Categories" },
+            { value: "cooked_meals", label: "Cooked Meals" },
+            { value: "bakery", label: "Bakery" },
+            { value: "produce", label: "Produce" },
+            { value: "packaged", label: "Packaged" },
+          ]}
+        />
+        <DarkSelect
+          value={sort}
+          onChange={setSort}
+          aria-label="Sort batches"
+          className="min-w-[205px]"
+          options={[
+            { value: "ending_soon", label: "Sort: Ending Soon" },
+            { value: "nearest", label: "Sort: Nearest First" },
+            { value: "highest_qty", label: "Sort: Highest Availability" },
+            { value: "recent", label: "Sort: Recently Posted" },
+            { value: "soonest", label: "Sort: Soonest Pickup" },
+          ]}
+        />
       </div>
 
       {items.length === 0 ? (
@@ -142,13 +168,13 @@ export default function ExploreFoodPage() {
           title="No surplus food available nearby right now."
           description="New food batches will appear here as providers publish them."
           action={
-            <button onClick={load} className="rounded-[12px] bg-taker-copper px-5 py-2.5 text-sm font-semibold text-white hover:bg-taker-copperHover transition">
+            <button onClick={load} className="taker-btn-primary">
               Refresh Feed
             </button>
           }
         />
       ) : view === "map" ? (
-        <div className="rounded-[20px] overflow-hidden border border-taker-brown/15 shadow-editorial">
+        <div className="rounded-[20px] overflow-hidden border border-[var(--border)] shadow-2xl">
           <LiveMap markers={mapMarkers} height={460} />
         </div>
       ) : view === "list" ? (
@@ -157,19 +183,33 @@ export default function ExploreFoodPage() {
             <Link
               key={b.batch_id}
               href={`/taker/batches/${b.batch_id}`}
-              className="rounded-[16px] bg-taker-surface border border-taker-brown/12 p-4 flex flex-col sm:flex-row sm:items-center gap-4 hover:border-taker-olive transition shadow-editorial"
+              className="taker-card p-4 flex flex-col sm:flex-row sm:items-center gap-4"
             >
-              <img src={resolveFoodImage(b.photo_url, b.category)} alt={b.title} className="h-20 w-full sm:w-32 rounded-[12px] object-cover shrink-0" />
+              <img
+                src={resolveFoodImage(b.photo_url, b.category)}
+                alt={b.title}
+                className="h-20 w-full sm:w-32 rounded-[12px] object-cover shrink-0 bg-[var(--bg-elevated)]"
+              />
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-lg font-bold text-taker-brownDark">{b.title}</h3>
-                  <span className="rounded-full bg-taker-tea px-2 py-0.5 text-[10px] font-semibold uppercase text-taker-brown">{b.dietary_type}</span>
+                  <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">{b.title}</h3>
+                  <span className="rounded-full bg-[var(--bg-elevated)] border border-[var(--border-hover)] px-2.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--primary-soft)]">
+                    {b.dietary_type}
+                  </span>
                 </div>
-                <p className="text-xs text-taker-brown/75 mt-0.5">{b.provider_organization} · {b.distance_km} km (~{Math.round(b.eta_minutes)}m) · {b.remaining_quantity} meals</p>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  {b.provider_organization} · {b.distance_km} km (~{Math.round(b.eta_minutes)}m) · {b.remaining_quantity} meals
+                </p>
               </div>
               <div className="flex items-center gap-3 shrink-0">
                 <ServerCountdown targetIso={b.request_window_ends_at} />
-                <span className={`rounded-[10px] px-4 py-2 text-xs font-semibold ${b.own_request_status ? "bg-taker-tea text-taker-brown" : "bg-taker-copper text-white"}`}>
+                <span
+                  className={
+                    b.own_request_status
+                      ? "taker-btn-secondary !py-2 !px-4 !text-xs"
+                      : "taker-btn-primary !py-2 !px-4 !text-xs"
+                  }
+                >
                   {b.own_request_status ? "Requested" : "Request Food"}
                 </span>
               </div>
@@ -182,11 +222,11 @@ export default function ExploreFoodPage() {
             <Link
               key={b.batch_id}
               href={`/taker/batches/${b.batch_id}`}
-              className="rounded-[16px] bg-taker-surface border border-taker-brown/12 overflow-hidden shadow-editorial hover:-translate-y-0.5 hover:border-taker-olive transition flex flex-col"
+              className="taker-card overflow-hidden hover:-translate-y-0.5 transition flex flex-col"
             >
-              <div className="aspect-[16/9] relative bg-taker-tea/40 overflow-hidden">
+              <div className="aspect-[16/9] relative bg-[var(--bg-elevated)] overflow-hidden">
                 <img src={resolveFoodImage(b.photo_url, b.category)} alt={b.title} className="h-full w-full object-cover" />
-                <span className="absolute top-3 left-3 rounded-full bg-taker-surface/95 px-2.5 py-0.5 text-[10px] font-semibold uppercase text-taker-brown shadow-sm">
+                <span className="absolute top-3 left-3 rounded-full bg-[#080C0B]/90 border border-[var(--border-hover)] px-2.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--primary-soft)]">
                   {b.dietary_type === "veg" ? "Vegetarian" : b.dietary_type === "mixed" ? "Mixed" : "Non-Veg"}
                 </span>
                 <div className="absolute top-3 right-3">
@@ -195,17 +235,25 @@ export default function ExploreFoodPage() {
               </div>
               <div className="p-4 flex-1 flex flex-col justify-between gap-4">
                 <div className="space-y-1.5">
-                  <h3 className="font-display text-lg font-bold text-taker-brownDark leading-snug">{b.title}</h3>
-                  <p className="text-xs text-taker-brown/75">{b.provider_organization}</p>
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-taker-brown/80 pt-1">
-                    <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-taker-olive" /> {b.distance_km} km</span>
-                    <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-taker-olive" /> ~{Math.round(b.eta_minutes)}m</span>
-                    <span className="ml-auto font-display font-bold text-taker-brownDark">{b.remaining_quantity} meals</span>
+                  <h3 className="font-display text-lg font-bold text-[var(--text-primary)] leading-snug">{b.title}</h3>
+                  <p className="text-xs text-[var(--text-secondary)]">{b.provider_organization}</p>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)] pt-1">
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5 text-[var(--primary)]" /> {b.distance_km} km
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5 text-[var(--primary)]" /> ~{Math.round(b.eta_minutes)}m
+                    </span>
+                    <span className="ml-auto font-display font-bold text-[var(--text-primary)]">
+                      {b.remaining_quantity} meals
+                    </span>
                   </div>
                 </div>
-                <span className={`w-full inline-flex items-center justify-center rounded-[12px] h-[42px] text-sm font-semibold transition ${
-                  b.own_request_status ? "bg-taker-tea text-taker-brown" : "bg-taker-copper text-white hover:bg-taker-copperHover"
-                }`}>
+                <span
+                  className={`w-full h-[40px] ${
+                    b.own_request_status ? "taker-btn-secondary" : "taker-btn-primary"
+                  }`}
+                >
                   {b.own_request_status ? "Request Submitted" : "Request Food"}
                 </span>
               </div>

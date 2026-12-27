@@ -4,6 +4,37 @@
 
 @import "leaflet/dist/leaflet.css";
 
+:root {
+  /* Backgrounds */
+  --bg-primary: #080C0B;
+  --bg-sidebar: #101716;
+  --bg-card: #171E1C;
+  --bg-elevated: #202A25;
+
+  /* Brand colours */
+  --primary: #A8D66D;
+  --primary-hover: #8FBD59;
+  --primary-soft: #C5DEA0;
+
+  /* Typography */
+  --text-primary: #E7EBDD;
+  --text-secondary: #A5AEA6;
+  --text-muted: #78847B;
+
+  /* Borders */
+  --border: #29332E;
+  --border-hover: #455B43;
+
+  /* Status colours */
+  --success: #A8D66D;
+  --warning: #E9B96E;
+  --danger: #E98282;
+  --info: #82B9C5;
+
+  /* Special accents */
+  --accent-coral: #E9A18B;
+}
+
 html, body {
   background: radial-gradient(circle at 88% 4%, #F8E2B4 0%, #FDF4DD 42%, #FAF0D3 100%);
   background-attachment: fixed;
@@ -54,4 +85,150 @@ textarea.input {
 .leaflet-container {
   border-radius: 1rem;
   z-index: 1;
+}
+
+/* Layered ambient shadows for floating typography over WebGL shader backgrounds */
+.text-depth-hero {
+  text-shadow:
+    0 2px 6px rgba(2, 16, 22, 0.55),
+    0 12px 32px rgba(2, 18, 24, 0.5),
+    0 28px 64px rgba(2, 14, 19, 0.35);
+}
+
+.text-depth-body {
+  text-shadow:
+    0 1px 3px rgba(2, 16, 22, 0.65),
+    0 6px 20px rgba(2, 16, 22, 0.45);
+}
+
+.text-depth-nav {
+  text-shadow:
+    0 1px 2px rgba(2, 16, 22, 0.6),
+    0 4px 14px rgba(2, 16, 22, 0.4);
+}
+
+/* Hide visible scrollbar tracks/thumbs cleanly while preserving scrollability if ever needed */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+html, body {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+}
+
+/* Shared Dark Botanical Taker Portal primitives (exact :root palette tokens) */
+@layer components {
+  .taker-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(168, 214, 109, 0.02);
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+  }
+  .taker-card:hover {
+    border-color: var(--border-hover);
+  }
+  .taker-card-static {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  }
+  .taker-input {
+    width: 100%;
+    height: 44px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: #0D1412;
+    padding: 0 14px;
+    font-size: 13.5px;
+    line-height: 42px;
+    color: var(--text-primary);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .taker-input::placeholder {
+    color: var(--text-muted);
+  }
+  .taker-input:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(168, 214, 109, 0.14);
+  }
+  textarea.taker-input {
+    height: auto;
+    line-height: 1.5;
+    padding: 10px 14px;
+  }
+  select.taker-input {
+    padding: 0 32px 0 14px;
+    line-height: normal;
+  }
+  select.taker-input option {
+    background: #101716;
+    color: #E7EBDD;
+  }
+  .taker-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 9999px;
+    background: var(--primary);
+    color: #080C0B;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 10px 20px;
+    transition: background-color 0.15s ease, transform 0.1s ease;
+    box-shadow: 0 6px 18px rgba(168, 214, 109, 0.18);
+  }
+  .taker-btn-primary:hover {
+    background: var(--primary-hover);
+  }
+  .taker-btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .taker-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 9999px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 9px 18px;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .taker-btn-secondary:hover {
+    border-color: var(--border-hover);
+    background: #27342D;
+  }
+  .taker-alert-ok {
+    border-radius: 14px;
+    border: 1px solid rgba(168, 214, 109, 0.35);
+    background: rgba(168, 214, 109, 0.1);
+    padding: 12px 16px;
+    font-size: 13px;
+    color: var(--primary-soft);
+  }
+  .taker-alert-err {
+    border-radius: 14px;
+    border: 1px solid rgba(233, 130, 130, 0.35);
+    background: rgba(233, 130, 130, 0.1);
+    padding: 12px 16px;
+    font-size: 13px;
+    color: #F6B4B4;
+  }
 }

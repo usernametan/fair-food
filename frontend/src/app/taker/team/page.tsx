@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Trash2, UserPlus } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { DarkSelect } from "@/components/taker/DarkSelect";
 
 interface Member {
   id: number;
@@ -49,50 +50,77 @@ export default function TeamManagementPage() {
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-taker-brownDark">Team Management</h1>
-        <p className="mt-1 text-sm text-taker-brown/75">Manage coordinators and volunteers who handle food pickups.</p>
+        <h1 className="font-display text-3xl sm:text-[32px] font-bold text-[var(--text-primary)] tracking-tight">
+          Team Management
+        </h1>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          Manage coordinators and volunteers who handle food pickups.
+        </p>
       </div>
 
-      {msg && <div className="rounded-[14px] bg-taker-tea border border-taker-olive px-4 py-3 text-sm text-taker-brownDark">{msg}</div>}
+      {msg && <div className="taker-alert-ok">{msg}</div>}
 
-      <form onSubmit={add} className="rounded-[20px] bg-taker-surface border border-taker-brown/12 p-6 shadow-editorial space-y-4">
-        <h2 className="font-display text-lg font-bold flex items-center gap-2 text-taker-brownDark"><UserPlus className="h-5 w-5 text-taker-copper" /> Add Team Member</h2>
+      <form onSubmit={add} className="taker-card-static p-6 space-y-4">
+        <h2 className="font-display text-lg font-bold flex items-center gap-2 text-[var(--text-primary)]">
+          <UserPlus className="h-5 w-5 text-[var(--primary)]" /> Add Team Member
+        </h2>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <input required className="input" placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input required type="email" className="input" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <input className="input" placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
-          <select className="input" value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="org_admin">Org Admin</option>
-            <option value="pickup_coordinator">Pickup Coordinator</option>
-            <option value="viewer">Viewer</option>
-          </select>
+          <input required className="taker-input" placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input required type="email" className="taker-input" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input className="taker-input" placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <DarkSelect
+            value={role}
+            onChange={setRole}
+            aria-label="Team member role"
+            options={[
+              { value: "org_admin", label: "Org Admin" },
+              { value: "pickup_coordinator", label: "Pickup Coordinator" },
+              { value: "viewer", label: "Viewer" },
+            ]}
+          />
         </div>
-        <button type="submit" className="rounded-[12px] bg-taker-copper px-5 py-2 text-sm font-semibold text-white hover:bg-taker-copperHover transition">Add Member</button>
+        <button type="submit" className="taker-btn-primary">
+          Add Member
+        </button>
       </form>
 
-      <div className="rounded-[20px] bg-taker-surface border border-taker-brown/12 overflow-x-auto shadow-editorial">
+      <div className="taker-card-static overflow-x-auto no-scrollbar">
         <table className="w-full text-sm">
-          <thead className="bg-taker-tea/55 text-left text-xs uppercase text-taker-brown/80">
+          <thead className="bg-[var(--bg-sidebar)] text-left text-xs uppercase text-[var(--text-muted)] border-b border-[var(--border)]">
             <tr>
-              <th className="px-5 py-3">Name</th>
-              <th className="px-5 py-3">Email</th>
-              <th className="px-5 py-3">Role</th>
-              <th className="px-5 py-3 text-right"></th>
+              <th className="px-5 py-3.5">Name</th>
+              <th className="px-5 py-3.5">Email</th>
+              <th className="px-5 py-3.5">Role</th>
+              <th className="px-5 py-3.5 text-right"></th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-taker-brown/10">
-            {members.map((m) => (
-              <tr key={m.id}>
-                <td className="px-5 py-3 font-semibold text-taker-brownDark">{m.full_name}</td>
-                <td className="px-5 py-3 text-taker-brown/80">{m.email}</td>
-                <td className="px-5 py-3 capitalize text-xs">{m.role.replaceAll("_", " ")}</td>
-                <td className="px-5 py-3 text-right">
-                  <button onClick={() => remove(m.id)} className="p-1.5 text-taker-brown/60 hover:text-[#84432C]" aria-label="Remove member">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+          <tbody className="divide-y divide-[var(--border)]">
+            {members.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="px-5 py-8 text-center text-xs text-[var(--text-muted)]">
+                  No team members added yet.
                 </td>
               </tr>
-            ))}
+            ) : (
+              members.map((m) => (
+                <tr key={m.id} className="hover:bg-[#202A25]/60 transition">
+                  <td className="px-5 py-3.5 font-semibold text-[var(--text-primary)]">{m.full_name}</td>
+                  <td className="px-5 py-3.5 text-[var(--text-secondary)]">{m.email}</td>
+                  <td className="px-5 py-3.5 capitalize text-xs text-[var(--primary-soft)]">
+                    {m.role.replaceAll("_", " ")}
+                  </td>
+                  <td className="px-5 py-3.5 text-right">
+                    <button
+                      onClick={() => remove(m.id)}
+                      className="p-1.5 text-[var(--text-muted)] hover:text-[var(--danger)] transition"
+                      aria-label="Remove member"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>

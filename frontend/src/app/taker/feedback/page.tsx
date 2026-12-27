@@ -27,11 +27,15 @@ interface FeedbackHistory {
 function Stars({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="text-sm font-medium text-taker-brownDark">{label}</span>
+      <span className="text-sm font-medium text-[var(--text-primary)]">{label}</span>
       <div className="flex gap-1">
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} type="button" onClick={() => onChange(n)} aria-label={`${label} ${n}`}>
-            <Star className={`h-5 w-5 ${n <= value ? "fill-taker-copper text-taker-copper" : "text-taker-brown/25"}`} />
+            <Star
+              className={`h-5 w-5 transition ${
+                n <= value ? "fill-[var(--primary)] text-[var(--primary)]" : "text-[var(--border-hover)]"
+              }`}
+            />
           </button>
         ))}
       </div>
@@ -88,28 +92,33 @@ export default function FoodFeedbackPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-taker-brownDark">Food Feedback</h1>
-        <p className="mt-1 text-sm text-taker-brown/75">
+        <h1 className="font-display text-3xl sm:text-[32px] font-bold text-[var(--text-primary)] tracking-tight">
+          Food Feedback
+        </h1>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
           Share feedback on freshness, quality, packaging, and accuracy. Feedback is not food-safety certification.
         </p>
       </div>
 
-      {msg && <div className="rounded-[14px] bg-taker-tea border border-taker-olive px-4 py-3 text-sm text-taker-brownDark">{msg}</div>}
+      {msg && <div className="taker-alert-ok">{msg}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="rounded-[20px] bg-taker-surface border border-taker-brown/12 p-6 space-y-4 shadow-editorial">
-          <h2 className="font-display text-xl font-bold text-taker-brownDark">Awaiting Feedback</h2>
+        <div className="taker-card-static p-6 space-y-4">
+          <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">Awaiting Feedback</h2>
           {pending.length === 0 ? (
-            <p className="text-sm text-taker-brown/70">You&apos;ve rated all your collected meals.</p>
+            <p className="text-sm text-[var(--text-muted)]">You&apos;ve rated all your collected meals.</p>
           ) : (
             <div className="space-y-2.5">
               {pending.map((p) => (
-                <div key={p.id} className="rounded-[14px] border border-taker-brown/12 p-4 flex items-center justify-between">
+                <div
+                  key={p.id}
+                  className="rounded-[14px] bg-[var(--bg-sidebar)] border border-[var(--border)] p-4 flex items-center justify-between gap-3"
+                >
                   <div>
-                    <p className="font-semibold text-sm text-taker-brownDark">{p.batch_title}</p>
-                    <p className="text-xs text-taker-brown/70">{p.provider_name} · {p.collected_meals} meals</p>
+                    <p className="font-semibold text-sm text-[var(--text-primary)]">{p.batch_title}</p>
+                    <p className="text-xs text-[var(--text-muted)]">{p.provider_name} · {p.collected_meals} meals</p>
                   </div>
-                  <button onClick={() => setSelected(p)} className="rounded-[10px] bg-taker-copper px-4 py-1.5 text-xs font-semibold text-white hover:bg-taker-copperHover transition">
+                  <button onClick={() => setSelected(p)} className="taker-btn-primary !py-1.5 !px-4 !text-xs">
                     Rate Food
                   </button>
                 </div>
@@ -118,41 +127,66 @@ export default function FoodFeedbackPage() {
           )}
 
           {selected && (
-            <form onSubmit={submit} className="rounded-[16px] bg-taker-tea/50 border border-taker-olive/50 p-5 space-y-3">
-              <p className="font-display font-bold text-taker-brownDark">{selected.batch_title} · {selected.provider_name}</p>
+            <form
+              onSubmit={submit}
+              className="rounded-[16px] bg-[var(--bg-elevated)] border border-[var(--border-hover)] p-5 space-y-3"
+            >
+              <p className="font-display font-bold text-[var(--text-primary)]">
+                {selected.batch_title} · {selected.provider_name}
+              </p>
               <Stars label="Freshness" value={fresh} onChange={setFresh} />
               <Stars label="Taste & Quality" value={qual} onChange={setQual} />
               <Stars label="Packaging" value={pack} onChange={setPack} />
               <Stars label="Listing Accuracy" value={acc} onChange={setAcc} />
-              <label className="flex items-center gap-2 text-xs text-[#84432C] pt-1">
-                <input type="checkbox" checked={issue} onChange={(e) => setIssue(e.target.checked)} />
+              <label className="flex items-center gap-2 text-xs text-[var(--accent-coral)] pt-1">
+                <input
+                  type="checkbox"
+                  className="accent-[#E98282]"
+                  checked={issue}
+                  onChange={(e) => setIssue(e.target.checked)}
+                />
                 Report an issue with this batch to Admin
               </label>
-              <textarea rows={2} className="w-full rounded-[10px] border border-taker-brown/20 bg-white p-2.5 text-sm" placeholder="Optional comments..." value={comment} onChange={(e) => setComment(e.target.value)} />
+              <textarea
+                rows={2}
+                className="taker-input"
+                placeholder="Optional comments..."
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+              />
               <div className="flex gap-2">
-                <button type="submit" className="rounded-[10px] bg-taker-copper px-4 py-2 text-xs font-semibold text-white">Submit Feedback</button>
-                <button type="button" onClick={() => setSelected(null)} className="rounded-[10px] border border-taker-brown/20 bg-white px-4 py-2 text-xs">Cancel</button>
+                <button type="submit" className="taker-btn-primary !py-2 !text-xs">
+                  Submit Feedback
+                </button>
+                <button type="button" onClick={() => setSelected(null)} className="taker-btn-secondary !py-2 !text-xs">
+                  Cancel
+                </button>
               </div>
             </form>
           )}
         </div>
 
-        <div className="rounded-[20px] bg-taker-surface border border-taker-brown/12 p-6 space-y-4 shadow-editorial">
-          <h2 className="font-display text-xl font-bold text-taker-brownDark">Submitted Feedback</h2>
+        <div className="taker-card-static p-6 space-y-4">
+          <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">Submitted Feedback</h2>
           {history.length === 0 ? (
-            <p className="text-sm text-taker-brown/70">No feedback submitted yet.</p>
+            <p className="text-sm text-[var(--text-muted)]">No feedback submitted yet.</p>
           ) : (
             <div className="space-y-3">
               {history.map((h) => (
-                <div key={h.id} className="rounded-[14px] border border-taker-brown/12 p-4 space-y-1">
+                <div
+                  key={h.id}
+                  className="rounded-[14px] bg-[var(--bg-sidebar)] border border-[var(--border)] p-4 space-y-1.5"
+                >
                   <div className="flex justify-between">
-                    <span className="font-semibold text-sm text-taker-brownDark">{h.batch_title}</span>
-                    <span className="text-xs font-semibold text-taker-copper">
+                    <span className="font-semibold text-sm text-[var(--text-primary)]">{h.batch_title}</span>
+                    <span className="text-xs font-semibold text-[var(--primary)]">
                       ★ {((h.freshness_rating + h.quality_rating + h.packaging_rating + h.accuracy_rating) / 4).toFixed(1)}
                     </span>
                   </div>
-                  <p className="text-xs text-taker-brown/70">{h.provider_name}</p>
-                  {h.comment && <p className="text-xs italic text-taker-brown/85">&ldquo;{h.comment}&rdquo;</p>}
+                  <p className="text-xs text-[var(--text-muted)]">{h.provider_name}</p>
+                  {h.comment && (
+                    <p className="text-xs italic text-[var(--text-secondary)]">&ldquo;{h.comment}&rdquo;</p>
+                  )}
                 </div>
               ))}
             </div>

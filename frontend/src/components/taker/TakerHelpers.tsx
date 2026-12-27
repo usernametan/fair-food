@@ -6,19 +6,19 @@ import { API_BASE } from "@/lib/api";
 
 export function TakerStatusPill({ status }: { status: string }) {
   const styles: Record<string, string> = {
-    pending: "bg-taker-tea text-taker-brown border-taker-olive/60",
-    awaiting_confirmation: "bg-[#F3E2CF] text-[#7D5535] border-taker-copper/50",
-    confirmed: "bg-taker-olive/35 text-taker-brownDark border-taker-olive",
-    on_the_way: "bg-taker-olive/35 text-taker-brownDark border-taker-olive",
-    arrived: "bg-taker-olive/50 text-taker-brownDark border-taker-olive",
-    collected: "bg-taker-tea text-[#49572B] border-taker-olive/70",
-    completed: "bg-taker-tea text-[#49572B] border-taker-olive/70",
-    allocated: "bg-[#F3E2CF] text-[#7D5535] border-taker-copper/50",
-    not_selected: "bg-[#EAE3D2] text-taker-brown/80 border-[#D6CCB4]",
-    declined: "bg-[#EAE3D2] text-taker-brown/80 border-[#D6CCB4]",
-    expired: "bg-[#EED9D0] text-[#84432C] border-[#D9B1A1]",
-    cancelled: "bg-[#EAE3D2] text-taker-brown/75 border-[#D6CCB4]",
-    no_show: "bg-[#EED9D0] text-[#84432C] border-[#D9B1A1]",
+    pending: "bg-[#1D2F22] text-[#B8DF94] border-[#335139]",
+    awaiting_confirmation: "bg-[#312618] text-[#F2C382] border-[#574124]",
+    confirmed: "bg-[#1F3424] text-[#9BE074] border-[#3B6242]",
+    on_the_way: "bg-[#1F3424] text-[#9BE074] border-[#3B6242]",
+    arrived: "bg-[#243D29] text-[#A9EA85] border-[#426E4A]",
+    collected: "bg-[#1B2E22] text-[#95CE69] border-[#2E4E37]",
+    completed: "bg-[#1B2E22] text-[#95CE69] border-[#2E4E37]",
+    allocated: "bg-[#312618] text-[#F2C382] border-[#574124]",
+    not_selected: "bg-[#1E2521] text-[#98A89E] border-[#2E3A33]",
+    declined: "bg-[#1E2521] text-[#98A89E] border-[#2E3A33]",
+    expired: "bg-[#331E1B] text-[#F29C8A] border-[#59312B]",
+    cancelled: "bg-[#1E2521] text-[#98A89E] border-[#2E3A33]",
+    no_show: "bg-[#331E1B] text-[#F29C8A] border-[#59312B]",
   };
   const labels: Record<string, string> = {
     awaiting_confirmation: "Confirm Pickup",
@@ -29,7 +29,7 @@ export function TakerStatusPill({ status }: { status: string }) {
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
-        styles[status] || "bg-taker-tea/60 text-taker-brown border-taker-olive/40"
+        styles[status] || "bg-[#1D2A22] text-[#9DB0A3] border-[#2C3F33]"
       }`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
@@ -69,10 +69,10 @@ export function ServerCountdown({
   }, [targetIso]);
 
   const cls = expired
-    ? "bg-[#EED9D0] text-[#84432C]"
+    ? "bg-[#3A211C]/90 text-[#F2A18E] border border-[#5B322A]"
     : variant === "copper"
-    ? "bg-taker-copper text-white"
-    : "bg-taker-surface/95 text-taker-brown border border-taker-olive/50";
+    ? "bg-[#92C667] text-[#0E1712]"
+    : "bg-[#0F1B14]/90 text-[#B8DF94] border border-[#34543C]";
 
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums ${cls}`}>
@@ -97,9 +97,9 @@ export function resolveFoodImage(url?: string | null, category?: string) {
 export function TakerLeafMark({ className = "w-7 h-7" }: { className?: string }) {
   return (
     <svg viewBox="0 0 40 32" fill="none" className={`select-none ${className}`} aria-hidden>
-      <path d="M20 29 C12 24 6 15 6 6 C14 7 20 14 20 24 Z" fill="#8C9A63" />
-      <path d="M20 29 C28 24 34 15 34 6 C26 7 20 14 20 24 Z" fill="#687246" />
-      <path d="M20 29 C18 20 19 10 20 3 C21 10 22 20 20 29 Z" fill="#4A4F30" fillOpacity="0.45" />
+      <path d="M20 29 C12 24 6 15 6 6 C14 7 20 14 20 24 Z" fill="#A8D66D" />
+      <path d="M20 29 C28 24 34 15 34 6 C26 7 20 14 20 24 Z" fill="#6F9B47" />
+      <path d="M20 29 C18 20 19 10 20 3 C21 10 22 20 20 29 Z" fill="#C5DEA0" fillOpacity="0.8" />
     </svg>
   );
 }
@@ -132,17 +132,24 @@ export function TakerLeafSprig({ className = "w-28 h-28 text-[#8C9A63]/35" }: { 
   );
 }
 
-export function TakerSparkline({ color = "#8E9D60", variant = 0 }: { color?: string; variant?: number }) {
+export function TakerSparkline({ color = "#A8D66D", variant = 0 }: { color?: string; variant?: number }) {
   const paths = [
-    "M0 24 C20 22, 34 10, 56 14 C78 18, 92 6, 110 8",
-    "M0 24 C22 20, 40 20, 60 10 C80 2, 94 12, 110 9",
-    "M0 26 C24 22, 42 14, 66 10 C86 6, 98 4, 110 6",
+    "M0 24 C20 22, 34 14, 56 17 C78 20, 92 8, 110 6",
+    "M0 23 C22 22, 42 18, 62 12 C80 7, 94 12, 110 8",
+    "M0 25 C24 22, 44 16, 68 13 C86 11, 98 6, 110 5",
+    "M0 24 C26 23, 46 19, 68 15 C88 12, 98 8, 110 6",
   ];
   const d = paths[variant % paths.length];
   return (
-    <svg viewBox="0 0 110 28" fill="none" className="w-full h-7 opacity-85" preserveAspectRatio="none" aria-hidden>
-      <path d={`${d} L110 28 L0 28 Z`} fill={color} fillOpacity="0.22" />
-      <path d={d} stroke={color} strokeWidth="2" strokeLinecap="round" fill="none" />
+    <svg viewBox="0 0 110 28" fill="none" className="w-full h-9 opacity-90" preserveAspectRatio="none" aria-hidden>
+      <defs>
+        <linearGradient id={`spark-fill-${variant}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={color} stopOpacity="0.01" />
+        </linearGradient>
+      </defs>
+      <path d={`${d} L110 28 L0 28 Z`} fill={`url(#spark-fill-${variant})`} />
+      <path d={d} stroke={color} strokeWidth="1.6" strokeLinecap="round" fill="none" />
     </svg>
   );
 }
@@ -157,9 +164,9 @@ export function TakerEmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-[20px] bg-taker-surface border border-taker-brown/15 p-10 text-center space-y-2.5">
-      <h3 className="font-display text-lg font-bold text-taker-brown">{title}</h3>
-      <p className="text-sm text-taker-brown/75 max-w-md mx-auto">{description}</p>
+    <div className="rounded-[20px] bg-[#131D18] border border-[#223228] p-10 text-center space-y-2.5">
+      <h3 className="font-display text-lg font-bold text-[#EAF1EC]">{title}</h3>
+      <p className="text-sm text-[#8CA093] max-w-md mx-auto">{description}</p>
       {action && <div className="pt-2">{action}</div>}
     </div>
   );

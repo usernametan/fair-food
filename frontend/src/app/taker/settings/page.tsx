@@ -31,23 +31,35 @@ export default function TakerSettingsPage() {
   return (
     <div className="space-y-6 max-w-2xl">
       <div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-taker-brownDark">Settings</h1>
-        <p className="mt-1 text-sm text-taker-brown/75">Account security and quick links to profile and team controls.</p>
+        <h1 className="font-display text-3xl sm:text-[32px] font-bold text-[var(--text-primary)] tracking-tight">
+          Settings
+        </h1>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          Account security and quick links to profile and team controls.
+        </p>
       </div>
 
-      {msg && <div className="rounded-[14px] bg-taker-tea border border-taker-olive px-4 py-3 text-sm text-taker-brownDark">{msg}</div>}
-      {err && <div className="rounded-[14px] bg-[#EED9D0] border border-[#D9B1A1] px-4 py-3 text-sm text-[#84432C]">{err}</div>}
+      {msg && <div className="taker-alert-ok">{msg}</div>}
+      {err && <div className="taker-alert-err">{err}</div>}
 
-      <form onSubmit={changePw} className="rounded-[20px] bg-taker-surface border border-taker-brown/12 p-6 shadow-editorial space-y-4">
-        <h2 className="font-display text-xl font-bold flex items-center gap-2 text-taker-brownDark"><Lock className="h-5 w-5 text-taker-olive" /> Change Password</h2>
-        <input required type="password" className="input" placeholder="Current password" value={curPw} onChange={(e) => setCurPw(e.target.value)} />
-        <input required minLength={8} type="password" className="input" placeholder="New password (min 8 chars)" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
-        <button type="submit" className="rounded-[12px] bg-taker-copper px-5 py-2.5 text-sm font-semibold text-white hover:bg-taker-copperHover transition">Update Password</button>
+      <form onSubmit={changePw} className="taker-card-static p-6 space-y-4">
+        <h2 className="font-display text-xl font-bold flex items-center gap-2 text-[var(--text-primary)]">
+          <Lock className="h-5 w-5 text-[var(--primary)]" /> Change Password
+        </h2>
+        <input required type="password" className="taker-input" placeholder="Current password" value={curPw} onChange={(e) => setCurPw(e.target.value)} />
+        <input required minLength={8} type="password" className="taker-input" placeholder="New password (min 8 chars)" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+        <button type="submit" className="taker-btn-primary">
+          Update Password
+        </button>
       </form>
 
-      <div className="rounded-[20px] bg-taker-tea/50 border border-taker-olive/40 p-5 flex flex-wrap gap-3">
-        <Link href="/taker/profile" className="rounded-[10px] bg-taker-surface border border-taker-brown/15 px-4 py-2 text-xs font-semibold text-taker-brown hover:bg-taker-cream">Edit Organization Profile</Link>
-        <Link href="/taker/team" className="rounded-[10px] bg-taker-surface border border-taker-brown/15 px-4 py-2 text-xs font-semibold text-taker-brown hover:bg-taker-cream">Manage Team Members</Link>
+      <div className="taker-card-static p-5 flex flex-wrap gap-3">
+        <Link href="/taker/profile" className="taker-btn-secondary !text-xs">
+          Edit Organization Profile
+        </Link>
+        <Link href="/taker/team" className="taker-btn-secondary !text-xs">
+          Manage Team Members
+        </Link>
       </div>
     </div>
   );
