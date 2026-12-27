@@ -8,11 +8,14 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from database import utcnow
+from dtos.auth_dtos import FeedbackResponse
 from dtos.taker_dtos import (
     BatchRequestCreate,
+    DeclineRequest,
     TakerActivityResponse,
     TakerAllocationItem,
     TakerFeedItem,
+    TakerFeedbackRequest,
     TakerRequestItem,
 )
 from models import (
@@ -20,14 +23,16 @@ from models import (
     AllocationStatus,
     BatchRequest,
     BatchStatus,
+    Feedback,
     RequestStatus,
     TakerProfile,
     User,
 )
 from repo import allocation_repo, batch_repo, engine_repo, user_repo
-from service.allocator import log_audit
+from service.allocator import log_audit, release_and_reallocate
 from service.eligibility import check_batch_compatibility_for_taker
-from service.fairness import record_fairness_delta
+from service.fairness import recalculate_provider_quality_score, record_fairness_delta
+from service.notifications import create_notification
 from service.realtime import realtime_hub
 
 
@@ -252,3 +257,192 @@ def taker_get_activity(db: Session, user: User) -> TakerActivityResponse:
         requests=req_items,
         allocations=[_serialize_taker_allocation(db, a) for a in allocs],
     )
+
+
+def taker_confirm_allocation(
+    db: Session, user: User, allocation_id: int
+) -> TakerAllocationItem:
+    taker = _require_taker_profile(db, user)
+    allocation = allocation_repo.get_allocation_by_id(db, allocation_id, for_update=True)
+    if allocation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Allocation not found"
+        )
+    if allocation.taker_id != taker.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Allocation does not belong to your organization",
+        )
+    if allocation.status != AllocationStatus.awaiting_confirmation:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot confirm allocation in status '{allocation.status.value}'",
+        )
+
+    now = utcnow()
+    if allocation.confirm_expires_at is not None and allocation.confirm_expires_at <= now:
+        release_and_reallocate(
+            db,
+            allocation.id,
+            new_status=AllocationStatus.expired,
+            reason="Confirmation TTL expired before confirmation",
+            avoidable_failure=True,
+            now=now,
+            commit=True,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Confirmation window has expired and meals have been released",
+        )
+
+    allocation.status = AllocationStatus.confirmed
+    allocation.confirmed_at = now
+    record_fairness_delta(
+        db,
+        taker.id,
+        meals_confirmed=allocation.allocated_meals,
+        period_date=now.date(),
+    )
+
+    batch = batch_repo.get_batch_by_id(db, allocation.batch_id)
+    if batch is not None:
+        provider = user_repo.get_provider_by_id(db, batch.provider_id)
+        if provider is not None:
+            create_notification(
+                db,
+                user_id=provider.user_id,
+                title="Pickup Confirmed",
+                body=(
+                    f"{taker.organization_name} confirmed pickup of "
+                    f"{allocation.allocated_meals} meals for '{batch.title}'."
+                ),
+                notif_type="allocation_confirmed",
+            )
+
+    log_audit(
+        db,
+        action="allocation.confirmed",
+        target_type="allocation",
+        target_id=allocation.id,
+        actor=user,
+        reason="Taker confirmed pickup within TTL",
+        details={
+            "batch_id": allocation.batch_id,
+            "allocated_meals": allocation.allocated_meals,
+        },
+    )
+    db.commit()
+    db.refresh(allocation)
+
+    realtime_hub.publish_sync(
+        "allocation.updated",
+        {
+            "batch_id": allocation.batch_id,
+            "allocation_id": allocation.id,
+            "status": allocation.status.value,
+        },
+    )
+    return _serialize_taker_allocation(db, allocation)
+
+
+def taker_decline_allocation(
+    db: Session, user: User, allocation_id: int, payload: DeclineRequest | None
+) -> TakerAllocationItem:
+    taker = _require_taker_profile(db, user)
+    allocation = allocation_repo.get_allocation_by_id(db, allocation_id, for_update=True)
+    if allocation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Allocation not found"
+        )
+    if allocation.taker_id != taker.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Allocation does not belong to your organization",
+        )
+    if allocation.status not in (
+        AllocationStatus.awaiting_confirmation,
+        AllocationStatus.confirmed,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot decline allocation in status '{allocation.status.value}'",
+        )
+
+    reason = (
+        payload.reason if payload and payload.reason else "Taker declined allocation"
+    )
+    release_and_reallocate(
+        db,
+        allocation.id,
+        new_status=AllocationStatus.declined,
+        reason=reason,
+        avoidable_failure=False,
+        actor=user,
+        commit=True,
+    )
+    db.refresh(allocation)
+    return _serialize_taker_allocation(db, allocation)
+
+
+def taker_submit_feedback(
+    db: Session, user: User, allocation_id: int, payload: TakerFeedbackRequest
+) -> FeedbackResponse:
+    taker = _require_taker_profile(db, user)
+    allocation = allocation_repo.get_allocation_by_id(db, allocation_id)
+    if allocation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Allocation not found"
+        )
+    if allocation.taker_id != taker.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Allocation does not belong to your organization",
+        )
+    if allocation.status != AllocationStatus.collected:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Food feedback can only be submitted after pickup is completed",
+        )
+
+    if (
+        engine_repo.get_feedback_by_allocation_and_author(db, allocation.id, user.id)
+        is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Feedback has already been submitted for this allocation",
+        )
+
+    fb = engine_repo.create_feedback(
+        db,
+        Feedback(
+            allocation_id=allocation.id,
+            author_id=user.id,
+            target_role="provider",
+            freshness_rating=payload.freshness_rating,
+            quality_rating=payload.quality_rating,
+            packaging_rating=payload.packaging_rating,
+            accuracy_rating=payload.accuracy_rating,
+            comment=payload.comment,
+            issue_reported=payload.issue_reported,
+        ),
+    )
+
+    batch = batch_repo.get_batch_by_id(db, allocation.batch_id)
+    if batch is not None:
+        provider = user_repo.get_provider_by_id(db, batch.provider_id)
+        if provider is not None:
+            recalculate_provider_quality_score(db, provider)
+
+    log_audit(
+        db,
+        action="feedback.taker_submitted",
+        target_type="allocation",
+        target_id=allocation.id,
+        actor=user,
+        reason="Taker rated food quality",
+        details={"issue_reported": payload.issue_reported},
+    )
+    db.commit()
+    db.refresh(fb)
+    return FeedbackResponse.model_validate(fb)

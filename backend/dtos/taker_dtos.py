@@ -81,3 +81,16 @@ class TakerAllocationItem(BaseModel):
 class TakerActivityResponse(BaseModel):
     requests: list[TakerRequestItem]
     allocations: list[TakerAllocationItem]
+
+
+class DeclineRequest(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class TakerFeedbackRequest(BaseModel):
+    freshness_rating: int = Field(ge=1, le=5)
+    quality_rating: int = Field(ge=1, le=5)
+    packaging_rating: int = Field(ge=1, le=5)
+    accuracy_rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=1000)
+    issue_reported: bool = False

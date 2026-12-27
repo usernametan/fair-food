@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from database import utcnow
-from models import FoodBatch
+from models import Allocation, FoodBatch, ProviderProfile, TakerProfile
+from repo import user_repo
 from service.allocator import allocate_batch_requests
 from service.notifications import create_notification
 from tests.conftest import FORBIDDEN_ENGINE_KEYS, collect_keys
@@ -282,3 +283,238 @@ def test_taker_request_submission_validation_ws_and_activity(
     assert alloc_item["pickup_code"] is None
     assert alloc_item["provider_contact_phone"] == "9000033333"
     assert collect_keys(activity).isdisjoint(FORBIDDEN_ENGINE_KEYS)
+
+
+def test_taker_confirm_otp_reveal_expired_ttl_decline_and_feedback(
+    client: TestClient, db_session: Session
+) -> None:
+    prov, veg_taker, all_taker = _register_taker_fixtures(client)
+    p_hdr = {"Authorization": f"Bearer {prov['access_token']}"}
+    veg_hdr = {"Authorization": f"Bearer {veg_taker['access_token']}"}
+    all_hdr = {"Authorization": f"Bearer {all_taker['access_token']}"}
+
+    now = utcnow()
+    # Batch 1: test voluntary decline rollover (penalty-free) + confirm + handover + feedback
+    b1 = client.post(
+        "/api/v1/provider/batches",
+        headers=p_hdr,
+        json={
+            "title": "Dal Khichdi Trays",
+            "dietary_type": "veg",
+            "total_quantity": 18,
+            "prepared_at": (now - timedelta(minutes=10)).isoformat(),
+            "pickup_end": (now + timedelta(hours=3)).isoformat(),
+            "pickup_address": "MG Road",
+            "latitude": 12.975,
+            "longitude": 77.605,
+            "safety_confirmed": True,
+        },
+    ).json()
+
+    # Both takers request full batch; since min_pickup=10, 18 meals cannot split -> single winner
+    assert (
+        client.post(
+            f"/api/v1/taker/batches/{b1['id']}/request",
+            headers=veg_hdr,
+            json={"requested_meals": 18, "urgency_level": "immediate", "needed_within_hours": 1.0},
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            f"/api/v1/taker/batches/{b1['id']}/request",
+            headers=all_hdr,
+            json={"requested_meals": 18, "urgency_level": "flexible", "needed_within_hours": 2.5},
+        ).status_code
+        == 201
+    )
+
+    veg_profile = user_repo.get_taker_by_user_id(db_session, veg_taker["user"]["id"])
+    prov_profile = user_repo.get_provider_by_user_id(db_session, prov["user"]["id"])
+    assert veg_profile is not None and prov_profile is not None
+    veg_profile_id = veg_profile.id
+    prov_profile_id = prov_profile.id
+
+    allocs = allocate_batch_requests(db_session, b1["id"], commit=True)
+    assert len(allocs) == 1
+    first_alloc_id = allocs[0].id
+    first_winner_is_veg = allocs[0].taker_id == veg_profile_id
+    winner_hdr = veg_hdr if first_winner_is_veg else all_hdr
+    other_hdr = all_hdr if first_winner_is_veg else veg_hdr
+    winner_taker_id = allocs[0].taker_id
+
+    # Non-owner cannot confirm or decline -> 403
+    assert (
+        client.post(f"/api/v1/taker/allocations/{first_alloc_id}/confirm", headers=other_hdr).status_code
+        == 403
+    )
+    assert (
+        client.post(f"/api/v1/taker/allocations/{first_alloc_id}/decline", headers=other_hdr).status_code
+        == 403
+    )
+
+    # Winner voluntarily declines -> penalty-free reliability, rolls over to other taker
+    winner_profile_before = db_session.get(TakerProfile, winner_taker_id)
+    assert winner_profile_before is not None
+    reliability_before = winner_profile_before.reliability_score
+
+    decline_resp = client.post(
+        f"/api/v1/taker/allocations/{first_alloc_id}/decline",
+        headers=winner_hdr,
+        json={"reason": "Vehicle unavailable"},
+    )
+    assert decline_resp.status_code == 200
+    assert decline_resp.json()["status"] == "declined"
+    assert decline_resp.json()["pickup_code"] is None
+    assert collect_keys(decline_resp.json()).isdisjoint(FORBIDDEN_ENGINE_KEYS)
+
+    db_session.expire_all()
+    winner_profile_after = db_session.get(TakerProfile, winner_taker_id)
+    assert winner_profile_after is not None
+    assert winner_profile_after.reliability_score == reliability_before
+
+    # Second taker received the rolled-over allocation (OTP still hidden pre-confirm)
+    other_activity = client.get("/api/v1/taker/my-activity", headers=other_hdr).json()
+    assert len(other_activity["allocations"]) == 1
+    rolled_alloc = other_activity["allocations"][0]
+    assert rolled_alloc["status"] == "awaiting_confirmation"
+    assert rolled_alloc["pickup_code"] is None
+
+    # Feedback before pickup -> 400
+    early_fb = client.post(
+        f"/api/v1/taker/allocations/{rolled_alloc['id']}/feedback",
+        headers=other_hdr,
+        json={
+            "freshness_rating": 5,
+            "quality_rating": 5,
+            "packaging_rating": 5,
+            "accuracy_rating": 5,
+        },
+    )
+    assert early_fb.status_code == 400
+
+    # Second taker confirms -> OTP revealed & provider notified
+    confirm_resp = client.post(
+        f"/api/v1/taker/allocations/{rolled_alloc['id']}/confirm", headers=other_hdr
+    )
+    assert confirm_resp.status_code == 200
+    confirmed = confirm_resp.json()
+    assert confirmed["status"] == "confirmed"
+    otp = confirmed["pickup_code"]
+    assert otp is not None and len(otp) == 4 and otp.isdigit()
+    assert collect_keys(confirmed).isdisjoint(FORBIDDEN_ENGINE_KEYS)
+
+    # Provider sees confirmation notification
+    prov_notifs = client.get("/api/v1/provider/notifications", headers=p_hdr).json()
+    assert any(n["type"] == "allocation_confirmed" for n in prov_notifs)
+
+    # Re-confirming already confirmed allocation -> 400
+    assert (
+        client.post(f"/api/v1/taker/allocations/{rolled_alloc['id']}/confirm", headers=other_hdr).status_code
+        == 400
+    )
+
+    # Provider completes OTP handover -> taker can now submit food quality feedback
+    handover_resp = client.post(
+        f"/api/v1/provider/allocations/{rolled_alloc['id']}/handover",
+        headers=p_hdr,
+        json={"pickup_code": otp, "collected_meals": 18, "distributed_meals": 18},
+    )
+    assert handover_resp.status_code == 200
+
+    provider_before = db_session.get(ProviderProfile, prov_profile_id)
+    assert provider_before is not None
+    quality_before = provider_before.quality_score
+
+    fb_resp = client.post(
+        f"/api/v1/taker/allocations/{rolled_alloc['id']}/feedback",
+        headers=other_hdr,
+        json={
+            "freshness_rating": 5,
+            "quality_rating": 5,
+            "packaging_rating": 5,
+            "accuracy_rating": 5,
+            "comment": "Hot, clean, and accurately packed",
+            "issue_reported": False,
+        },
+    )
+    assert fb_resp.status_code == 201, fb_resp.text
+    assert collect_keys(fb_resp.json()).isdisjoint(FORBIDDEN_ENGINE_KEYS)
+
+    db_session.expire_all()
+    provider_after = db_session.get(ProviderProfile, prov_profile_id)
+    assert provider_after is not None
+    assert provider_after.quality_score > quality_before
+
+    # Duplicate feedback -> 409
+    dup_fb = client.post(
+        f"/api/v1/taker/allocations/{rolled_alloc['id']}/feedback",
+        headers=other_hdr,
+        json={
+            "freshness_rating": 4,
+            "quality_rating": 4,
+            "packaging_rating": 4,
+            "accuracy_rating": 4,
+        },
+    )
+    assert dup_fb.status_code == 409
+
+    # Batch 2: expired TTL during confirm -> 409 and automatic rollover
+    b2 = client.post(
+        "/api/v1/provider/batches",
+        headers=p_hdr,
+        json={
+            "title": "Veg Biryani Pots",
+            "dietary_type": "veg",
+            "total_quantity": 16,
+            "prepared_at": (now - timedelta(minutes=5)).isoformat(),
+            "pickup_end": (now + timedelta(hours=3)).isoformat(),
+            "pickup_address": "MG Road",
+            "latitude": 12.975,
+            "longitude": 77.605,
+            "safety_confirmed": True,
+        },
+    ).json()
+
+    assert (
+        client.post(
+            f"/api/v1/taker/batches/{b2['id']}/request",
+            headers=veg_hdr,
+            json={"requested_meals": 16, "urgency_level": "immediate", "needed_within_hours": 1.0},
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            f"/api/v1/taker/batches/{b2['id']}/request",
+            headers=all_hdr,
+            json={"requested_meals": 16, "urgency_level": "flexible", "needed_within_hours": 2.5},
+        ).status_code
+        == 201
+    )
+
+    b2_allocs = allocate_batch_requests(db_session, b2["id"], commit=True)
+    assert len(b2_allocs) == 1
+    b2_alloc = db_session.get(Allocation, b2_allocs[0].id)
+    assert b2_alloc is not None
+    b2_winner_hdr = veg_hdr if b2_alloc.taker_id == veg_profile_id else all_hdr
+    b2_other_hdr = all_hdr if b2_alloc.taker_id == veg_profile_id else veg_hdr
+
+    # Expire confirm TTL before confirm call
+    b2_alloc.confirm_expires_at = utcnow() - timedelta(seconds=10)
+    db_session.commit()
+
+    expired_resp = client.post(
+        f"/api/v1/taker/allocations/{b2_alloc.id}/confirm", headers=b2_winner_hdr
+    )
+    assert expired_resp.status_code == 409
+    assert "expired" in expired_resp.json()["detail"].lower()
+
+    # Other taker automatically receives the rolled-over batch 2 allocation
+    b2_other_allocs = [
+        a
+        for a in client.get("/api/v1/taker/my-activity", headers=b2_other_hdr).json()["allocations"]
+        if a["batch_id"] == b2["id"]
+    ]
+    assert len(b2_other_allocs) == 1
+    assert b2_other_allocs[0]["status"] == "awaiting_confirmation"
