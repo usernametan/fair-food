@@ -128,3 +128,29 @@ class FeedbackResponse(BaseModel):
     target_role: str
     issue_reported: bool
     created_at: datetime
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class SupportTicketCreate(BaseModel):
+    subject: str = Field(min_length=1, max_length=255)
+    category: str = Field(default="general", max_length=64)
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class SupportTicketResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    subject: str
+    category: str
+    status: str
+    created_at: datetime
+
+
+class MessageResponse(BaseModel):
+    message: str
+    updated_count: int = 0

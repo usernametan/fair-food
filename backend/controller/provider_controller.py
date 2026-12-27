@@ -7,7 +7,14 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
-from dtos.auth_dtos import FeedbackResponse, NotificationResponse
+from dtos.auth_dtos import (
+    ChangePasswordRequest,
+    FeedbackResponse,
+    MessageResponse,
+    NotificationResponse,
+    SupportTicketCreate,
+    SupportTicketResponse,
+)
 from dtos.provider_dtos import (
     BatchCreateRequest,
     HandoverRequest,
@@ -29,7 +36,7 @@ from dtos.provider_dtos import (
     ProviderReceiptResponse,
 )
 from models import User, UserRole
-from security import require_roles
+from security import change_user_password, require_roles
 from service import notifications, provider_service
 
 router = APIRouter(prefix="/api/v1/provider", tags=["provider"])
@@ -222,3 +229,33 @@ def list_notifications(
     db: Session = Depends(get_db),
 ) -> list[NotificationResponse]:
     return notifications.list_user_notifications(db, current_user)
+
+
+@router.post("/notifications/read-all", response_model=MessageResponse)
+def mark_notifications_read_all(
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    return notifications.mark_all_read(db, current_user)
+
+
+@router.post("/account/change-password", response_model=MessageResponse)
+def change_password(
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    return change_user_password(db, current_user, payload)
+
+
+@router.post(
+    "/support/tickets",
+    response_model=SupportTicketResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_support_ticket(
+    payload: SupportTicketCreate,
+    current_user: User = Depends(require_roles(UserRole.provider)),
+    db: Session = Depends(get_db),
+) -> SupportTicketResponse:
+    return notifications.create_support_ticket(db, current_user, payload)

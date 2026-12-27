@@ -16,7 +16,9 @@ from sqlalchemy.orm import Session
 from config import settings
 from database import get_db, utcnow
 from dtos.auth_dtos import (
+    ChangePasswordRequest,
     LoginRequest,
+    MessageResponse,
     ProviderProfileSelf,
     RefreshRequest,
     RegisterRequest,
@@ -289,3 +291,26 @@ def refresh_user_tokens(db: Session, payload: RefreshRequest) -> TokenResponse:
         refresh_token=create_refresh_token(user.id, user.role),
         user=build_user_me(user),
     )
+
+
+def change_user_password(
+    db: Session, user: User, payload: ChangePasswordRequest
+) -> MessageResponse:
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+    user.password_hash = hash_password(payload.new_password)
+    from service.allocator import log_audit
+
+    log_audit(
+        db,
+        action="user.password_changed",
+        target_type="user",
+        target_id=user.id,
+        actor=user,
+        reason="User changed account password",
+    )
+    db.commit()
+    return MessageResponse(message="Password updated successfully")

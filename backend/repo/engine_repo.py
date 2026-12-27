@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from models import (
@@ -15,6 +15,7 @@ from models import (
     Feedback,
     FoodBatch,
     Notification,
+    SupportTicket,
 )
 
 
@@ -158,3 +159,18 @@ def list_notifications_for_user(
             .limit(limit)
         ).all()
     )
+
+
+def mark_all_notifications_read(db: Session, user_id: int) -> int:
+    result = db.execute(
+        update(Notification)
+        .where(Notification.user_id == user_id, Notification.is_read.is_(False))
+        .values(is_read=True)
+    )
+    return int(result.rowcount or 0)
+
+
+def create_support_ticket_row(db: Session, ticket: SupportTicket) -> SupportTicket:
+    db.add(ticket)
+    db.flush()
+    return ticket
