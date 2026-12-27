@@ -9,7 +9,7 @@ export default function AdminLoginPage() {
   const { login } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("admin@fairfood.org");
-  const [password, setPassword] = useState("FairFood2026!");
+  const [password, setPassword] = useState("AdminPass123!");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 

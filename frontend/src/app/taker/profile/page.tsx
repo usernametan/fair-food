@@ -75,7 +75,6 @@ export default function TakerProfilePage() {
               <option value="ngo">NGO / Trust</option>
               <option value="community_kitchen">Community Kitchen</option>
               <option value="shelter">Shelter</option>
-              <option value="food_bank">Food Bank</option>
             </select>
           </label>
           <label>Contact Person<input className="input mt-1" value={p.contact_person} onChange={(e) => setP({ ...p, contact_person: e.target.value })} /></label>

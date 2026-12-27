@@ -10,27 +10,28 @@ export interface User {
     id: number;
     organization_name: string;
     provider_type: string;
+    contact_phone: string;
     address: string;
     latitude: number;
     longitude: number;
     completed_donations: number;
     total_meals_donated: number;
-    quality_score: number;
-    rating_count: number;
-    is_verified?: boolean;
   } | null;
   taker_profile: {
     id: number;
     organization_name: string;
     taker_type: string;
+    contact_phone: string;
     address: string;
     latitude: number;
     longitude: number;
-    max_capacity_meals: number;
     service_radius_km: number;
+    typical_beneficiaries: number;
+    max_capacity_meals: number;
+    accepted_categories: string[];
     accepts_veg: boolean;
     accepts_non_veg: boolean;
     completed_pickups: number;
-    reliability_score: number;
+    is_verified: boolean;
   } | null;
 }

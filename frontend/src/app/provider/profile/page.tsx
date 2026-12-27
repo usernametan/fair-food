@@ -77,8 +77,7 @@ export default function OrganizationProfilePage() {
               <option value="hotel">Hotel</option>
               <option value="restaurant">Restaurant</option>
               <option value="canteen">Canteen</option>
-              <option value="catering">Catering Service</option>
-              <option value="event_venue">Event Venue</option>
+              <option value="caterer">Caterer</option>
             </select>
           </label>
           <label className="text-xs font-semibold text-olivecharcoal">

@@ -9,8 +9,8 @@ import { useAuth } from "@/lib/auth";
 export default function ProviderLoginPage() {
   const { login } = useAuth();
   const router = useRouter();
-  const [email, setEmail] = useState("provider@urbankitchen.org");
-  const [password, setPassword] = useState("FairFood2026!");
+  const [email, setEmail] = useState("hotel@fairfood.org");
+  const [password, setPassword] = useState("Provider123!");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -59,8 +59,8 @@ export default function ProviderLoginPage() {
 
         <div className="text-xs text-muted border-t border-stone-200 pt-4 space-y-1">
           <p className="font-medium text-ink">Demo provider accounts (pre-filled):</p>
-          <p className="font-mono">provider@urbankitchen.org</p>
-          <p className="font-mono">provider@grandhorizon.org</p>
+          <p className="font-mono">hotel@fairfood.org</p>
+          <p className="font-mono">canteen@fairfood.org</p>
         </div>
 
         <p className="text-center text-xs text-muted">

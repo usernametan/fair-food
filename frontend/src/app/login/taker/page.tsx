@@ -9,8 +9,8 @@ import { useAuth } from "@/lib/auth";
 export default function TakerLoginPage() {
   const { login } = useAuth();
   const router = useRouter();
-  const [email, setEmail] = useState("taker@sevafood.org");
-  const [password, setPassword] = useState("FairFood2026!");
+  const [email, setEmail] = useState("hope@fairfood.org");
+  const [password, setPassword] = useState("Taker123!");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -59,8 +59,8 @@ export default function TakerLoginPage() {
 
         <div className="text-xs text-muted border-t border-stone-200 pt-4 space-y-1">
           <p className="font-medium text-ink">Demo taker accounts (pre-filled):</p>
-          <p className="font-mono">taker@sevafood.org · taker@hopemeals.org</p>
-          <p className="font-mono">taker@ashakitchen.org · taker@unityshelter.org</p>
+          <p className="font-mono">hope@fairfood.org · shelter@fairfood.org</p>
+          <p className="font-mono">care@fairfood.org</p>
         </div>
 
         <p className="text-center text-xs text-muted">
