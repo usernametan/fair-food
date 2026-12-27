@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import os
 from pathlib import Path
+import tempfile
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent
+
+
+def is_vercel_runtime() -> bool:
+    return os.getenv("VERCEL") == "1" or bool(os.getenv("VERCEL_ENV"))
 
 
 class Settings(BaseSettings):
@@ -45,6 +51,36 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def is_vercel(self) -> bool:
+        return is_vercel_runtime()
+
+    @property
+    def effective_database_url(self) -> str:
+        # On Vercel serverless, the project directory is read-only; fall back to /tmp
+        # when using the default local SQLite URL so demo deployments boot cleanly.
+        if self.is_vercel and self.DATABASE_URL == "sqlite:///./fairfood.db":
+            tmp_db = Path(tempfile.gettempdir()) / "fairfood.db"
+            return f"sqlite:///{tmp_db}"
+        url = self.DATABASE_URL
+        if url.startswith("postgres://"):
+            url = "postgresql://" + url[len("postgres://") :]
+        return url
+
+    def resolve_uploads_dir(self) -> Path:
+        if self.is_vercel:
+            target = Path(tempfile.gettempdir()) / "fairfood-uploads"
+            target.mkdir(parents=True, exist_ok=True)
+            return target
+        target = BACKEND_DIR / "uploads"
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            return target
+        except OSError:
+            fallback = Path(tempfile.gettempdir()) / "fairfood-uploads"
+            fallback.mkdir(parents=True, exist_ok=True)
+            return fallback
 
 
 @lru_cache

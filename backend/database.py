@@ -46,14 +46,17 @@ class Base(DeclarativeBase):
 def _configure_sqlite(dbapi_connection: Any, _connection_record: Any) -> None:
     cursor = dbapi_connection.cursor()
     try:
-        cursor.execute("PRAGMA journal_mode=WAL")
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL")
+        except Exception:
+            pass
         cursor.execute("PRAGMA foreign_keys=ON")
     finally:
         cursor.close()
 
 
 def create_db_engine(database_url: str | None = None) -> Engine:
-    url = database_url or settings.DATABASE_URL
+    url = database_url or settings.effective_database_url
     is_sqlite = url.startswith("sqlite")
     connect_args = {"check_same_thread": False} if is_sqlite else {}
     db_engine = create_engine(

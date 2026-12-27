@@ -6,7 +6,14 @@ import asyncio
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 import logging
+import os
 from pathlib import Path
+import sys
+import threading
+
+BACKEND_DIR = Path(__file__).resolve().parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -48,24 +55,39 @@ def create_app(
     session_factory: Callable[[], Session] | None = None,
 ) -> FastAPI:
     should_seed = settings.SEED_DB if enable_seed is None else enable_seed
-    should_run_scheduler = (
-        settings.RUN_SCHEDULER if enable_scheduler is None else enable_scheduler
-    )
+    if enable_scheduler is None:
+        if settings.is_vercel and "RUN_SCHEDULER" not in os.environ:
+            should_run_scheduler = False
+        else:
+            should_run_scheduler = settings.RUN_SCHEDULER
+    else:
+        should_run_scheduler = enable_scheduler
     interval = (
         float(settings.SCHEDULER_INTERVAL_SECONDS)
         if scheduler_interval_seconds is None
         else float(scheduler_interval_seconds)
     )
     sf = session_factory or SessionLocal
+    bootstrap_lock = threading.Lock()
+    bootstrapped = False
+
+    def ensure_bootstrapped() -> None:
+        nonlocal bootstrapped
+        if bootstrapped or not init_db:
+            return
+        with bootstrap_lock:
+            if bootstrapped:
+                return
+            init_db_tables()
+            if should_seed:
+                with sf() as db:
+                    seed_database(db)
+            bootstrapped = True
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         realtime_hub.set_event_loop(asyncio.get_running_loop())
-        if init_db:
-            init_db_tables()
-        if should_seed:
-            with sf() as db:
-                seed_database(db)
+        ensure_bootstrapped()
 
         stop_event = asyncio.Event()
         scheduler_task: asyncio.Task[None] | None = None
@@ -119,8 +141,13 @@ def create_app(
             content={"detail": "Internal server error"},
         )
 
-    uploads_dir = Path(__file__).resolve().parent / "uploads"
-    uploads_dir.mkdir(parents=True, exist_ok=True)
+    @app.middleware("http")
+    async def ensure_db_ready_middleware(request: Request, call_next):
+        if init_db and not bootstrapped and request.url.path != "/health":
+            ensure_bootstrapped()
+        return await call_next(request)
+
+    uploads_dir = settings.resolve_uploads_dir()
     app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
 
     app.include_router(auth_router)

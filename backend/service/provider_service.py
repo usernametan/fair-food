@@ -14,6 +14,7 @@ from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from config import settings
+from config import settings
 from database import utcnow
 from dtos.auth_dtos import FeedbackResponse
 from dtos.provider_dtos import (
@@ -695,7 +696,7 @@ def provider_list_feedback(db: Session, user: User) -> list[ProviderFeedbackItem
     return out
 
 
-UPLOADS_DIR = Path(__file__).resolve().parent.parent / "uploads"
+UPLOADS_DIR = settings.resolve_uploads_dir()
 ALLOWED_IMAGE_TYPES = {
     "image/png": ".png",
     "image/jpeg": ".jpg",
