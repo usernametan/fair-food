@@ -72,7 +72,7 @@ cd backend
 pytest
 ```
 
-The backend test suite covers **38 passing tests** across auth/RBAC, foundation, eligibility, scoring, CP-SAT optimization, and the provider/taker/admin API workflows.
+The backend test suite covers **41 passing tests** across auth/RBAC, foundation, eligibility, scoring, CP-SAT optimization, provider/taker/admin API workflows, privacy boundaries, and full end-to-end lifecycle & rollover flows.
 
 ### Run the Frontend (Optional)
 
@@ -121,7 +121,8 @@ fair-food/
 │   ├── models/                 # SQLAlchemy ORM entities & domain enums
 │   ├── repo/                   # Repository layer (users, batches, allocations, engine)
 │   ├── service/                # Business logic, eligibility, scoring, CP-SAT, scheduler, WS
-│   └── tests/                  # pytest suite (38 tests)
+│   ├── tests/                  # pytest suite (41 tests)
+│   └── README.md               # Detailed backend architecture, privacy invariants & design guide
 ├── database/                   # PostgreSQL 16 + PostGIS 3.4 schema, functions, views & ops
 │   ├── schema/                 # Core (01..04) & engine (01..06) DDL scripts
 │   ├── functions/              # Fairness upsert/decay, locking & Bayesian recalculation
@@ -148,3 +149,4 @@ Once the backend server is running:
 - **Swagger UI:** `http://localhost:8000/docs`
 - **ReDoc:** `http://localhost:8000/redoc`
 - **Health Check:** `http://localhost:8000/health`
+- **Backend Architecture & Design Guide:** [`backend/README.md`](backend/README.md)
