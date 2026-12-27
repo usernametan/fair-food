@@ -183,3 +183,112 @@ def test_admin_live_overview_rbac_kpis_scores_and_reported_issues(
 
     assert len(live["reported_issues"]) == 1
     assert live["reported_issues"][0]["comment"] == "One container lid was loose"
+
+
+def test_admin_engine_config_audit_logs_and_user_suspension(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_login, prov, taker = _setup_admin_provider_taker(client, db_session)
+    a_hdr = {"Authorization": f"Bearer {admin_login['access_token']}"}
+    p_hdr = {"Authorization": f"Bearer {prov['access_token']}"}
+    t_hdr = {"Authorization": f"Bearer {taker['access_token']}"}
+
+    # Non-admin RBAC checks
+    assert client.get("/api/v1/admin/engine-config", headers=p_hdr).status_code == 403
+    assert client.put("/api/v1/admin/engine-config", headers=t_hdr, json={}).status_code == 403
+    assert client.get("/api/v1/admin/audit-logs", headers=p_hdr).status_code == 403
+    assert client.get("/api/v1/admin/users", headers=t_hdr).status_code == 403
+
+    # Read current engine config
+    cfg_resp = client.get("/api/v1/admin/engine-config", headers=a_hdr)
+    assert cfg_resp.status_code == 200
+    orig_cfg = cfg_resp.json()
+    assert orig_cfg["request_window_minutes"] == 10
+
+    # Reject all-zero scoring weights -> 400
+    zero_weights = client.put(
+        "/api/v1/admin/engine-config",
+        headers=a_hdr,
+        json={
+            "weight_urgency": 0.0,
+            "weight_demand": 0.0,
+            "weight_fairness": 0.0,
+            "weight_travel": 0.0,
+            "weight_quality": 0.0,
+            "weight_reliability": 0.0,
+            "reason": "Invalid all-zero test",
+        },
+    )
+    assert zero_weights.status_code == 400
+
+    # Valid update broadcasts sanitized engine_config.updated WS event
+    with client.websocket_connect("/ws") as ws:
+        upd_resp = client.put(
+            "/api/v1/admin/engine-config",
+            headers=a_hdr,
+            json={
+                "weight_fairness": 0.35,
+                "split_penalty_k": 45.0,
+                "reason": "Increase fairness priority for evening rush",
+            },
+        )
+        assert upd_resp.status_code == 200
+        updated_cfg = upd_resp.json()
+        assert updated_cfg["weight_fairness"] == 0.35
+        assert updated_cfg["split_penalty_k"] == 45.0
+
+        ws_msg = ws.receive_json()
+        assert ws_msg["event"] == "engine_config.updated"
+        assert ws_msg["status"] == "updated"
+        assert "weight_fairness" not in ws_msg
+        assert "split_penalty_k" not in ws_msg
+
+    # List users and prevent self-suspension
+    users_resp = client.get("/api/v1/admin/users", headers=a_hdr)
+    assert users_resp.status_code == 200
+    users = users_resp.json()
+    assert len(users) == 3
+
+    admin_id = admin_login["user"]["id"]
+    taker_id = taker["user"]["id"]
+
+    self_suspend = client.patch(
+        f"/api/v1/admin/users/{admin_id}/toggle-active",
+        headers=a_hdr,
+        json={"reason": "Self suspend attempt"},
+    )
+    assert self_suspend.status_code == 400
+
+    missing_user = client.patch(
+        "/api/v1/admin/users/99999/toggle-active",
+        headers=a_hdr,
+        json={"reason": "Missing"},
+    )
+    assert missing_user.status_code == 404
+
+    # Suspend taker -> taker immediately blocked from portal routes
+    suspend_resp = client.patch(
+        f"/api/v1/admin/users/{taker_id}/toggle-active",
+        headers=a_hdr,
+        json={"reason": "Repeated no-shows"},
+    )
+    assert suspend_resp.status_code == 200
+    assert suspend_resp.json()["is_active"] is False
+    assert client.get("/api/v1/taker/feed", headers=t_hdr).status_code == 403
+
+    # Reactivate taker -> access restored
+    reactivate_resp = client.patch(
+        f"/api/v1/admin/users/{taker_id}/toggle-active",
+        headers=a_hdr,
+        json={"reason": "Appeal approved"},
+    )
+    assert reactivate_resp.status_code == 200
+    assert reactivate_resp.json()["is_active"] is True
+    assert client.get("/api/v1/taker/feed", headers=t_hdr).status_code == 200
+
+    # Audit logs record engine_config.updated and user.active_toggled entries
+    logs_resp = client.get("/api/v1/admin/audit-logs?limit=10", headers=a_hdr)
+    assert logs_resp.status_code == 200
+    actions = [entry["action"] for entry in logs_resp.json()]
+    assert "engine_config.updated" in actions
+    assert "user.active_toggled" in actions

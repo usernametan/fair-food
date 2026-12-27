@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from models.enums import (
     AllocationStatus,
@@ -15,6 +15,7 @@ from models.enums import (
     RequestStatus,
     TakerType,
     UrgencyLevel,
+    UserRole,
 )
 
 
@@ -37,6 +38,28 @@ class EngineConfigResponse(BaseModel):
     fairness_window_days: int
     fairness_decay_half_life_days: float
     updated_at: datetime
+
+
+class EngineConfigUpdate(BaseModel):
+    request_window_minutes: int | None = Field(default=None, ge=1, le=120)
+    confirmation_ttl_minutes: int | None = Field(default=None, ge=1, le=60)
+    handover_buffer_minutes: int | None = Field(default=None, ge=0, le=60)
+    weight_urgency: float | None = Field(default=None, ge=0.0, le=1.0)
+    weight_demand: float | None = Field(default=None, ge=0.0, le=1.0)
+    weight_fairness: float | None = Field(default=None, ge=0.0, le=1.0)
+    weight_travel: float | None = Field(default=None, ge=0.0, le=1.0)
+    weight_quality: float | None = Field(default=None, ge=0.0, le=1.0)
+    weight_reliability: float | None = Field(default=None, ge=0.0, le=1.0)
+    split_penalty_k: float | None = Field(default=None, ge=0.0, le=1000.0)
+    logistics_weight_mu: float | None = Field(default=None, ge=0.0, le=100.0)
+    min_pickup_base_meals: int | None = Field(default=None, ge=1, le=500)
+    fairness_window_days: int | None = Field(default=None, ge=1, le=90)
+    fairness_decay_half_life_days: float | None = Field(default=None, gt=0.0, le=90.0)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class AdminReasonRequest(BaseModel):
+    reason: str = Field(default="Admin action", max_length=500)
 
 
 class AdminAllocationDetail(BaseModel):
@@ -151,3 +174,28 @@ class AdminLiveResponse(BaseModel):
     providers: list[AdminProviderSummary]
     takers: list[AdminTakerSummary]
     reported_issues: list[AdminIssueItem]
+
+
+class AuditLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    actor_id: int | None
+    actor_email: str
+    action: str
+    target_type: str
+    target_id: int | None
+    reason: str | None
+    details_json: dict[str, Any] | None
+    created_at: datetime
+
+
+class AdminUserItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    full_name: str
+    role: UserRole
+    is_active: bool
+    created_at: datetime

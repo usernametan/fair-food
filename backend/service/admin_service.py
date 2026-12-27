@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from database import utcnow
 from dtos.admin_dtos import (
     AdminAllocationDetail,
     AdminBatchDetail,
@@ -11,12 +13,18 @@ from dtos.admin_dtos import (
     AdminKpis,
     AdminLiveResponse,
     AdminProviderSummary,
+    AdminReasonRequest,
     AdminRequestDetail,
     AdminTakerSummary,
+    AdminUserItem,
+    AuditLogResponse,
     EngineConfigResponse,
+    EngineConfigUpdate,
 )
-from models import Allocation, AllocationStatus, BatchStatus, FoodBatch
+from models import Allocation, AllocationStatus, BatchStatus, FoodBatch, User
 from repo import allocation_repo, batch_repo, engine_repo, user_repo
+from service.allocator import log_audit
+from service.realtime import realtime_hub
 
 
 def _serialize_admin_allocation(db: Session, alloc: Allocation) -> AdminAllocationDetail:
@@ -183,3 +191,94 @@ def admin_get_live(db: Session) -> AdminLiveResponse:
         takers=taker_summaries,
         reported_issues=issue_items,
     )
+
+
+def admin_read_engine_config(db: Session) -> EngineConfigResponse:
+    config = engine_repo.get_or_create_engine_config(db)
+    db.commit()
+    return EngineConfigResponse.model_validate(config)
+
+
+def admin_update_engine_config(
+    db: Session, admin_user: User, payload: EngineConfigUpdate
+) -> EngineConfigResponse:
+    config = engine_repo.get_or_create_engine_config(db)
+    updates = payload.model_dump(exclude_unset=True, exclude={"reason"})
+    if not updates:
+        return EngineConfigResponse.model_validate(config)
+
+    candidate_weights = [
+        updates.get("weight_urgency", config.weight_urgency),
+        updates.get("weight_demand", config.weight_demand),
+        updates.get("weight_fairness", config.weight_fairness),
+        updates.get("weight_travel", config.weight_travel),
+        updates.get("weight_quality", config.weight_quality),
+        updates.get("weight_reliability", config.weight_reliability),
+    ]
+    if sum(candidate_weights) <= 0.0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one scoring weight must be greater than 0",
+        )
+
+    changes: dict[str, dict[str, object]] = {}
+    for field_name, new_val in updates.items():
+        old_val = getattr(config, field_name)
+        if old_val != new_val:
+            setattr(config, field_name, new_val)
+            changes[field_name] = {"old": old_val, "new": new_val}
+
+    config.updated_at = utcnow()
+    log_audit(
+        db,
+        action="engine_config.updated",
+        target_type="engine_config",
+        target_id=config.id,
+        actor=admin_user,
+        reason=payload.reason or "Admin updated live engine configuration",
+        details={"changes": changes},
+    )
+    db.commit()
+    db.refresh(config)
+
+    realtime_hub.publish_sync("engine_config.updated", {"status": "updated"})
+    return EngineConfigResponse.model_validate(config)
+
+
+def admin_list_audit_logs(db: Session, limit: int) -> list[AuditLogResponse]:
+    logs = engine_repo.list_audit_logs(db, limit=limit)
+    return [AuditLogResponse.model_validate(entry) for entry in logs]
+
+
+def admin_list_users(db: Session) -> list[AdminUserItem]:
+    users = user_repo.list_all_users(db)
+    return [AdminUserItem.model_validate(u) for u in users]
+
+
+def admin_toggle_user_active(
+    db: Session, admin_user: User, user_id: int, payload: AdminReasonRequest | None
+) -> AdminUserItem:
+    if user_id == admin_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot suspend your own admin account",
+        )
+    user = user_repo.get_user_by_id(db, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
+
+    user.is_active = not user.is_active
+    log_audit(
+        db,
+        action="user.active_toggled",
+        target_type="user",
+        target_id=user.id,
+        actor=admin_user,
+        reason=(payload.reason if payload else "Admin toggled user active status"),
+        details={"email": user.email, "is_active": user.is_active},
+    )
+    db.commit()
+    db.refresh(user)
+    return AdminUserItem.model_validate(user)
