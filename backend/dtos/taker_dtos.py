@@ -4,9 +4,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from models.enums import DietaryType, RequestStatus
+from models.enums import (
+    AllocationStatus,
+    BatchStatus,
+    DietaryType,
+    RequestStatus,
+    UrgencyLevel,
+)
 
 
 class TakerFeedItem(BaseModel):
@@ -31,3 +37,47 @@ class TakerFeedItem(BaseModel):
     own_request_status: RequestStatus | None = None
     own_request_id: int | None = None
     own_requested_meals: int | None = None
+
+
+class BatchRequestCreate(BaseModel):
+    requested_meals: int = Field(gt=0, le=100000)
+    urgency_level: UrgencyLevel = UrgencyLevel.soon
+    needed_within_hours: float = Field(default=2.0, gt=0.0, le=72.0)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class TakerRequestItem(BaseModel):
+    id: int
+    batch_id: int
+    batch_title: str
+    batch_status: BatchStatus
+    requested_meals: int
+    urgency_level: UrgencyLevel
+    needed_by: datetime
+    notes: str | None = None
+    status: RequestStatus
+    created_at: datetime
+
+
+class TakerAllocationItem(BaseModel):
+    id: int
+    batch_id: int
+    batch_title: str
+    provider_organization: str
+    provider_contact_phone: str
+    pickup_address: str
+    pickup_end: datetime
+    allocated_meals: int
+    status: AllocationStatus
+    pickup_code: str | None = None
+    confirm_expires_at: datetime | None = None
+    confirmed_at: datetime | None = None
+    collected_at: datetime | None = None
+    collected_meals: int | None = None
+    distributed_meals: int | None = None
+    created_at: datetime
+
+
+class TakerActivityResponse(BaseModel):
+    requests: list[TakerRequestItem]
+    allocations: list[TakerAllocationItem]
