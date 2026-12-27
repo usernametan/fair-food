@@ -104,6 +104,14 @@ DEMO_ACCOUNTS = {
 }
 
 
+PLACEHOLDER_HASH_MARKER = "DEMO_PLACEHOLDER_SALT"
+
+
+def _ensure_real_password(user: User, plain_password: str) -> None:
+    if PLACEHOLDER_HASH_MARKER in user.password_hash:
+        user.password_hash = hash_password(plain_password)
+
+
 def seed_database(db: Session) -> dict[str, int]:
     """Idempotently populate singleton EngineConfig, demo accounts, and initial sample batches."""
     created_users = 0
@@ -112,7 +120,8 @@ def seed_database(db: Session) -> dict[str, int]:
     config = engine_repo.get_or_create_engine_config(db)
 
     admin_email, admin_pw, admin_name = DEMO_ACCOUNTS["admin"]
-    if user_repo.get_user_by_email(db, admin_email) is None:
+    admin_user = user_repo.get_user_by_email(db, admin_email)
+    if admin_user is None:
         user_repo.create_user(
             db,
             User(
@@ -124,6 +133,8 @@ def seed_database(db: Session) -> dict[str, int]:
             ),
         )
         created_users += 1
+    else:
+        _ensure_real_password(admin_user, admin_pw)
 
     provider_profiles: list[ProviderProfile] = []
     for item in DEMO_ACCOUNTS["providers"]:
@@ -153,6 +164,7 @@ def seed_database(db: Session) -> dict[str, int]:
             )
             created_users += 1
         else:
+            _ensure_real_password(user, item["password"])
             profile = user_repo.get_provider_by_user_id(db, user.id)
         if profile is not None:
             provider_profiles.append(profile)
@@ -190,6 +202,8 @@ def seed_database(db: Session) -> dict[str, int]:
                 ),
             )
             created_users += 1
+        else:
+            _ensure_real_password(user, item["password"])
 
     if batch_repo.count_batches(db) == 0 and len(provider_profiles) >= 2:
         now = utcnow()

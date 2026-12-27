@@ -148,7 +148,7 @@ def provider_create_batch(
 
     provider = _require_provider_profile(db, user)
     config = engine_repo.get_or_create_engine_config(db)
-    window_end = now + timedelta(minutes=config.request_window_minutes)
+    window_end = min(now + timedelta(minutes=config.request_window_minutes), pickup_end)
 
     batch = batch_repo.create_batch(
         db,

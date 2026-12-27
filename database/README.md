@@ -24,9 +24,9 @@ When initializing a fresh PostgreSQL instance directly from SQL files:
 
 1. `infra/init/01_extensions.sql`
 2. `schema/core/01_identity.sql` → `04_indexes.sql`
-3. `schema/engine/01_engine_config.sql` → `04_engine_indexes.sql`
-4. `functions/01_fairness.sql` → `02_locking_and_scores.sql`
-5. `views/01_analytics_views.sql` → `02_reconciliation.sql`
+3. `schema/engine/01_engine_config.sql` → `06_engine_indexes.sql`
+4. `functions/01_fairness_upsert.sql` → `04_score_recalculation.sql`
+5. `views/01_admin_live_kpis.sql` → `05_reconciliation.sql`
 6. `infra/02_roles_and_grants.sql` → `03_rls_policies.sql` → `04_postgres_tuning.sql`
 7. `seed/01_seed_data.sql`
 
