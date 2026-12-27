@@ -92,6 +92,9 @@ def _serialize_provider_batch(db: Session, batch: FoodBatch) -> ProviderBatchRes
                 )
             )
 
+    allocated_total = sum(a.allocated_meals for a in assigned)
+    winner_count = len(assigned)
+
     return ProviderBatchResponse(
         id=batch.id,
         title=batch.title,
@@ -112,13 +115,35 @@ def _serialize_provider_batch(db: Session, batch: FoodBatch) -> ProviderBatchRes
         status=batch.status,
         created_at=batch.created_at,
         request_count=request_count,
+        allocated_total=allocated_total,
+        winner_count=winner_count,
         assigned_allocations=assigned,
     )
 
 
-def provider_list_batches(db: Session, user: User) -> list[ProviderBatchResponse]:
+def provider_list_batches(
+    db: Session,
+    user: User,
+    *,
+    status_filter: str | None = None,
+    category: str | None = None,
+    search: str | None = None,
+) -> list[ProviderBatchResponse]:
     provider = _require_provider_profile(db, user)
     batches = batch_repo.list_batches_by_provider(db, provider.id)
+    if status_filter and status_filter.lower() != "all":
+        want = status_filter.strip().lower()
+        batches = [b for b in batches if b.status.value == want]
+    if category and category.lower() != "all":
+        want_cat = category.strip().lower()
+        batches = [b for b in batches if b.category.lower() == want_cat]
+    if search and search.strip():
+        needle = search.strip().lower()
+        batches = [
+            b
+            for b in batches
+            if needle in b.title.lower() or needle in (b.description or "").lower()
+        ]
     return [_serialize_provider_batch(db, b) for b in batches]
 
 
@@ -326,8 +351,10 @@ def provider_verify_handover(
 
 
 def provider_report_no_show(
-    db: Session, user: User, allocation_id: int, payload: NoShowRequest
+    db: Session, user: User, allocation_id: int, payload: NoShowRequest | None = None
 ) -> ProviderActionResponse:
+    req = payload or NoShowRequest()
+    payload = req
     provider = _require_provider_profile(db, user)
     allocation, batch = _require_owned_allocation(db, allocation_id, provider)
 

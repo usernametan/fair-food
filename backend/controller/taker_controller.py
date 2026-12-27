@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -25,10 +25,16 @@ router = APIRouter(prefix="/api/v1/taker", tags=["taker"])
 
 @router.get("/feed", response_model=list[TakerFeedItem])
 def get_feed(
+    search: str | None = Query(default=None),
+    diet: str | None = Query(default=None),
+    category: str | None = Query(default=None),
+    sort: str = Query(default="ending_soon"),
     current_user: User = Depends(require_roles(UserRole.taker)),
     db: Session = Depends(get_db),
 ) -> list[TakerFeedItem]:
-    return taker_service.taker_get_feed(db, current_user)
+    return taker_service.taker_get_feed(
+        db, current_user, search=search, diet=diet, category=category, sort=sort
+    )
 
 
 @router.post(

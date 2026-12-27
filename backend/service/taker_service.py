@@ -78,7 +78,15 @@ def _serialize_taker_allocation(db: Session, alloc: Allocation) -> TakerAllocati
     )
 
 
-def taker_get_feed(db: Session, user: User) -> list[TakerFeedItem]:
+def taker_get_feed(
+    db: Session,
+    user: User,
+    *,
+    search: str | None = None,
+    diet: str | None = None,
+    category: str | None = None,
+    sort: str = "ending_soon",
+) -> list[TakerFeedItem]:
     taker = _require_taker_profile(db, user)
     config = engine_repo.get_or_create_engine_config(db)
     now = utcnow()
@@ -101,6 +109,24 @@ def taker_get_feed(db: Session, user: User) -> list[TakerFeedItem]:
             continue
 
         provider = user_repo.get_provider_by_id(db, batch.provider_id)
+        if diet and diet.lower() != "all":
+            want_diet = diet.strip().lower()
+            if batch.dietary_type.value != want_diet:
+                continue
+        if category and category.lower() != "all":
+            if batch.category.lower() != category.strip().lower():
+                continue
+        if search and search.strip():
+            needle = search.strip().lower()
+            prov_name = (provider.organization_name if provider else "").lower()
+            if (
+                needle not in batch.title.lower()
+                and needle not in (batch.description or "").lower()
+                and needle not in batch.category.lower()
+                and needle not in prov_name
+            ):
+                continue
+
         own_req = own_requests.get(batch.id)
         feed.append(
             TakerFeedItem(
@@ -127,6 +153,16 @@ def taker_get_feed(db: Session, user: User) -> list[TakerFeedItem]:
                 own_requested_meals=own_req.requested_meals if own_req else None,
             )
         )
+    if sort == "nearest":
+        feed.sort(key=lambda x: x.distance_km)
+    elif sort == "highest_qty":
+        feed.sort(key=lambda x: x.remaining_quantity, reverse=True)
+    elif sort == "recent":
+        feed.sort(key=lambda x: x.prepared_at, reverse=True)
+    elif sort == "soonest":
+        feed.sort(key=lambda x: x.pickup_end)
+    else:
+        feed.sort(key=lambda x: x.request_window_ends_at)
     return feed
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -24,10 +24,15 @@ router = APIRouter(prefix="/api/v1/provider", tags=["provider"])
 
 @router.get("/batches", response_model=list[ProviderBatchResponse])
 def list_batches(
+    status_filter: str | None = Query(default=None, alias="status"),
+    category: str | None = Query(default=None),
+    search: str | None = Query(default=None),
     current_user: User = Depends(require_roles(UserRole.provider)),
     db: Session = Depends(get_db),
 ) -> list[ProviderBatchResponse]:
-    return provider_service.provider_list_batches(db, current_user)
+    return provider_service.provider_list_batches(
+        db, current_user, status_filter=status_filter, category=category, search=search
+    )
 
 
 @router.post("/batches", response_model=ProviderBatchResponse, status_code=status.HTTP_201_CREATED)
@@ -52,11 +57,13 @@ def verify_handover(
 @router.post("/allocations/{allocation_id}/no-show", response_model=ProviderActionResponse)
 def report_no_show(
     allocation_id: int,
-    payload: NoShowRequest,
+    payload: NoShowRequest | None = None,
     current_user: User = Depends(require_roles(UserRole.provider)),
     db: Session = Depends(get_db),
 ) -> ProviderActionResponse:
-    return provider_service.provider_report_no_show(db, current_user, allocation_id, payload)
+    return provider_service.provider_report_no_show(
+        db, current_user, allocation_id, payload or NoShowRequest()
+    )
 
 
 @router.post(

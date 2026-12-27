@@ -66,6 +66,8 @@ class ProviderBatchResponse(BaseModel):
     status: BatchStatus
     created_at: datetime
     request_count: int
+    allocated_total: int = 0
+    winner_count: int = 0
     assigned_allocations: list[ProviderAssignedAllocation] = Field(default_factory=list)
 
 
