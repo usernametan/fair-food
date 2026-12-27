@@ -8,15 +8,19 @@ from datetime import timedelta
 import io
 
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database import utcnow
 from dtos.auth_dtos import FeedbackResponse
 from dtos.taker_dtos import (
     BatchRequestCreate,
+    CoordinatorAssignRequest,
     DeclineRequest,
     TakerActivityResponse,
     TakerAllocationItem,
+    TakerBatchDetailResponse,
+    TakerBatchMyReqSummary,
     TakerCategoryPoint,
     TakerDashboardActiveRequest,
     TakerDashboardActivityItem,
@@ -31,8 +35,14 @@ from dtos.taker_dtos import (
     TakerHistoryItem,
     TakerInsightsResponse,
     TakerMonthlyPoint,
+    TakerPickupListItem,
+    TakerProfileDetail,
+    TakerProfileUpdateRequest,
     TakerProviderPoint,
     TakerRequestItem,
+    TakerRequestListItem,
+    TeamMemberCreateRequest,
+    TeamMemberResponse,
 )
 from models import (
     Allocation,
@@ -42,6 +52,7 @@ from models import (
     Feedback,
     RequestStatus,
     TakerProfile,
+    TeamMember,
     User,
 )
 from repo import allocation_repo, batch_repo, engine_repo, user_repo
@@ -710,3 +721,264 @@ def taker_list_feedback(db: Session, user: User) -> list[TakerFeedbackHistoryIte
             )
         )
     return out
+
+
+def taker_get_batch_detail(
+    db: Session, user: User, batch_id: int
+) -> TakerBatchDetailResponse:
+    taker = _require_taker_profile(db, user)
+    batch = batch_repo.get_batch_by_id(db, batch_id)
+    if batch is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Food batch not found")
+
+    config = engine_repo.get_or_create_engine_config(db)
+    now = utcnow()
+    reserved = allocation_repo.sum_taker_reserved_meals(db, taker.id)
+    compatible, reason, route, _ = check_batch_compatibility_for_taker(
+        batch=batch,
+        taker=taker,
+        taker_user=user,
+        currently_reserved_meals=reserved,
+        config=config,
+        now=now,
+    )
+    own_req = batch_repo.get_request_by_batch_and_taker(db, batch.id, taker.id)
+    if not compatible and own_req is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=reason or "This batch is not eligible for your organization",
+        )
+    provider = user_repo.get_provider_by_id(db, batch.provider_id)
+    remaining_cap = max(0, taker.max_capacity_meals - reserved)
+    max_req = max(0, min(batch.remaining_quantity, remaining_cap))
+    return TakerBatchDetailResponse(
+        id=batch.id,
+        title=batch.title,
+        provider_name=provider.organization_name if provider else "",
+        provider_verified=True,
+        provider_phone=provider.contact_phone if provider else "",
+        category=batch.category,
+        dietary_type=batch.dietary_type,
+        remaining_quantity=batch.remaining_quantity,
+        remaining_capacity=remaining_cap,
+        max_requestable=max_req,
+        pickup_address=batch.pickup_address,
+        pickup_instructions="",
+        description=batch.description or "",
+        handling_notes=batch.handling_notes or "",
+        photo_url=batch.photo_url,
+        pickup_end=batch.pickup_end,
+        request_window_ends_at=batch.request_window_ends_at,
+        distance_km=route.distance_km if route else 0.0,
+        eta_minutes=route.eta_minutes if route else 0.0,
+        status=batch.status,
+        my_request=(
+            TakerBatchMyReqSummary(
+                requested_meals=own_req.requested_meals,
+                urgency_level=own_req.urgency_level,
+                status=own_req.status,
+            )
+            if own_req is not None
+            else None
+        ),
+    )
+
+
+def taker_list_requests(
+    db: Session, user: User, *, status_filter: str | None = None
+) -> list[TakerRequestListItem]:
+    taker = _require_taker_profile(db, user)
+    reqs = batch_repo.list_requests_for_taker(db, taker.id)
+    allocs_by_req = {
+        a.request_id: a
+        for a in allocation_repo.list_allocations_for_taker(db, taker.id)
+        if a.request_id is not None
+    }
+    want = status_filter.strip().lower() if status_filter and status_filter.lower() != "all" else None
+    out: list[TakerRequestListItem] = []
+    for r in reqs:
+        alloc = allocs_by_req.get(r.id)
+        effective_status = alloc.status.value if alloc is not None else r.status.value
+        if want and effective_status != want and r.status.value != want:
+            continue
+        batch = batch_repo.get_batch_by_id(db, r.batch_id)
+        prov = user_repo.get_provider_by_id(db, batch.provider_id) if batch else None
+        out.append(
+            TakerRequestListItem(
+                id=r.id,
+                batch_id=r.batch_id,
+                batch_title=batch.title if batch else "",
+                batch_photo_url=batch.photo_url if batch else None,
+                provider_name=prov.organization_name if prov else "",
+                requested_meals=r.requested_meals,
+                allocated_meals=alloc.allocated_meals if alloc else None,
+                urgency_level=r.urgency_level,
+                notes=r.notes or "",
+                status=effective_status,
+                allocation_id=alloc.id if alloc else None,
+                confirm_expires_at=alloc.confirm_expires_at if alloc else None,
+                created_at=r.created_at,
+            )
+        )
+    return out
+
+
+def taker_list_pickups(
+    db: Session, user: User, *, status_filter: str | None = None
+) -> list[TakerPickupListItem]:
+    taker = _require_taker_profile(db, user)
+    allocs = allocation_repo.list_allocations_for_taker(db, taker.id)
+    want = status_filter.strip().lower() if status_filter and status_filter.lower() != "all" else None
+    items: list[TakerPickupListItem] = []
+    for a in allocs:
+        if want and a.status.value != want:
+            continue
+        batch = batch_repo.get_batch_by_id(db, a.batch_id)
+        prov = user_repo.get_provider_by_id(db, batch.provider_id) if batch else None
+        # Strict privacy rule: reveal pickup_code ONLY after confirming.
+        visible_otp = (
+            a.pickup_code
+            if a.status in (AllocationStatus.confirmed, AllocationStatus.collected)
+            else None
+        )
+        is_rated = (
+            engine_repo.get_feedback_by_allocation_and_author(db, a.id, user.id) is not None
+        )
+        items.append(
+            TakerPickupListItem(
+                id=a.id,
+                batch_id=a.batch_id,
+                batch_title=batch.title if batch else "",
+                batch_category=batch.category if batch else "cooked_meals",
+                batch_photo_url=batch.photo_url if batch else None,
+                provider_name=prov.organization_name if prov else "",
+                provider_phone=prov.contact_phone if prov else "",
+                pickup_address=batch.pickup_address if batch else "",
+                pickup_instructions="",
+                pickup_lat=batch.latitude if batch else 0.0,
+                pickup_lng=batch.longitude if batch else 0.0,
+                allocated_meals=a.allocated_meals,
+                collected_meals=a.collected_meals,
+                pickup_code=visible_otp,
+                status=a.status,
+                confirm_expires_at=a.confirm_expires_at,
+                distance_km=round(a.distance_km or 0.0, 2),
+                eta_minutes=round(a.eta_minutes or 0.0, 1),
+                assigned_coordinator=a.assigned_coordinator,
+                is_rated=is_rated,
+            )
+        )
+    return items
+
+
+def taker_get_profile(db: Session, user: User) -> TakerProfileDetail:
+    t = _require_taker_profile(db, user)
+    return TakerProfileDetail(
+        organization_name=t.organization_name,
+        taker_type=t.taker_type,
+        contact_person=user.full_name,
+        contact_phone=t.contact_phone,
+        address=t.address,
+        latitude=t.latitude,
+        longitude=t.longitude,
+        service_radius_km=t.service_radius_km,
+        typical_beneficiaries=t.typical_beneficiaries,
+        daily_meal_requirement=t.typical_beneficiaries,
+        max_capacity_meals=t.max_capacity_meals,
+        accepts_veg=t.accepts_veg,
+        accepts_non_veg=t.accepts_non_veg,
+        verification_status="verified" if t.is_verified else "pending",
+    )
+
+
+def taker_update_profile(
+    db: Session, user: User, payload: TakerProfileUpdateRequest
+) -> TakerProfileDetail:
+    t = _require_taker_profile(db, user)
+    new_veg = t.accepts_veg if payload.accepts_veg is None else payload.accepts_veg
+    new_non_veg = t.accepts_non_veg if payload.accepts_non_veg is None else payload.accepts_non_veg
+    if not (new_veg or new_non_veg):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Taker must accept at least one dietary type (veg or non_veg)",
+        )
+    if payload.organization_name is not None:
+        t.organization_name = payload.organization_name.strip()
+    if payload.taker_type is not None:
+        t.taker_type = payload.taker_type
+    if payload.contact_phone is not None:
+        t.contact_phone = payload.contact_phone.strip()
+    if payload.address is not None:
+        t.address = payload.address.strip()
+    if payload.latitude is not None:
+        t.latitude = payload.latitude
+    if payload.longitude is not None:
+        t.longitude = payload.longitude
+    if payload.service_radius_km is not None:
+        t.service_radius_km = payload.service_radius_km
+    if payload.typical_beneficiaries is not None:
+        t.typical_beneficiaries = payload.typical_beneficiaries
+    if payload.max_capacity_meals is not None:
+        t.max_capacity_meals = payload.max_capacity_meals
+    t.accepts_veg = new_veg
+    t.accepts_non_veg = new_non_veg
+    db.commit()
+    db.refresh(t)
+    return taker_get_profile(db, user)
+
+
+def taker_list_team(db: Session, user: User) -> list[TeamMemberResponse]:
+    taker = _require_taker_profile(db, user)
+    rows = list(
+        db.scalars(
+            select(TeamMember)
+            .where(TeamMember.taker_id == taker.id)
+            .order_by(TeamMember.created_at.asc())
+        ).all()
+    )
+    return [TeamMemberResponse.model_validate(m) for m in rows]
+
+
+def taker_add_team_member(
+    db: Session, user: User, payload: TeamMemberCreateRequest
+) -> TeamMemberResponse:
+    taker = _require_taker_profile(db, user)
+    member = TeamMember(
+        taker_id=taker.id,
+        full_name=payload.full_name.strip(),
+        email=payload.email.strip().lower(),
+        phone=payload.phone.strip(),
+        role=payload.role.strip() or "pickup_coordinator",
+    )
+    db.add(member)
+    db.commit()
+    db.refresh(member)
+    return TeamMemberResponse.model_validate(member)
+
+
+def taker_delete_team_member(db: Session, user: User, member_id: int) -> None:
+    taker = _require_taker_profile(db, user)
+    member = db.get(TeamMember, member_id)
+    if member is None or member.taker_id != taker.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team member not found")
+    db.delete(member)
+    db.commit()
+
+
+def taker_assign_coordinator(
+    db: Session, user: User, allocation_id: int, payload: CoordinatorAssignRequest
+) -> TakerAllocationItem:
+    taker = _require_taker_profile(db, user)
+    alloc = allocation_repo.get_allocation_by_id(db, allocation_id, for_update=True)
+    if alloc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Allocation not found")
+    if alloc.taker_id != taker.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Allocation does not belong to your organization",
+        )
+    name = payload.coordinator_name.strip()
+    alloc.assigned_coordinator = name or None
+    db.commit()
+    db.refresh(alloc)
+    return _serialize_taker_allocation(db, alloc)

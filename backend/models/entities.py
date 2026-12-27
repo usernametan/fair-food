@@ -230,6 +230,7 @@ class Allocation(Base):
     distributed_meals: Mapped[int | None] = mapped_column(Integer, nullable=True)
     failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     avoidable_taker_failure: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    assigned_coordinator: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
     batch: Mapped[FoodBatch] = relationship(back_populates="allocations")
@@ -347,3 +348,17 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
     user: Mapped[User] = relationship(back_populates="notifications")
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    taker_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("taker_profiles.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    full_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    role: Mapped[str] = mapped_column(String(64), default="pickup_coordinator", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from models.enums import (
     AllocationStatus,
     BatchStatus,
     DietaryType,
     RequestStatus,
+    TakerType,
     UrgencyLevel,
 )
 
@@ -206,3 +207,132 @@ class TakerFeedbackHistoryItem(BaseModel):
     accuracy_rating: int
     comment: str
     issue_reported: bool
+
+
+class TakerBatchMyReqSummary(BaseModel):
+    requested_meals: int
+    urgency_level: UrgencyLevel
+    status: RequestStatus
+
+
+class TakerBatchDetailResponse(BaseModel):
+    id: int
+    title: str
+    provider_name: str
+    provider_verified: bool = True
+    provider_phone: str
+    category: str
+    dietary_type: DietaryType
+    remaining_quantity: int
+    remaining_capacity: int
+    max_requestable: int
+    pickup_address: str
+    pickup_instructions: str = ""
+    description: str = ""
+    handling_notes: str = ""
+    photo_url: str | None = None
+    pickup_end: datetime
+    request_window_ends_at: datetime
+    distance_km: float
+    eta_minutes: float
+    status: BatchStatus
+    my_request: TakerBatchMyReqSummary | None = None
+
+
+class TakerRequestListItem(BaseModel):
+    id: int
+    batch_id: int
+    batch_title: str
+    batch_photo_url: str | None = None
+    provider_name: str
+    requested_meals: int
+    allocated_meals: int | None = None
+    urgency_level: UrgencyLevel
+    notes: str = ""
+    status: str
+    allocation_id: int | None = None
+    confirm_expires_at: datetime | None = None
+    created_at: datetime
+
+
+class TakerPickupListItem(BaseModel):
+    id: int
+    batch_id: int
+    batch_title: str
+    batch_category: str
+    batch_photo_url: str | None = None
+    provider_name: str
+    provider_phone: str
+    pickup_address: str
+    pickup_instructions: str = ""
+    pickup_lat: float
+    pickup_lng: float
+    allocated_meals: int
+    collected_meals: int | None = None
+    pickup_code: str | None = None
+    status: AllocationStatus
+    confirm_expires_at: datetime | None = None
+    distance_km: float
+    eta_minutes: float
+    assigned_coordinator: str | None = None
+    is_rated: bool = False
+
+
+class TakerProfileDetail(BaseModel):
+    organization_name: str
+    taker_type: TakerType
+    contact_person: str
+    contact_phone: str
+    registration_number: str = ""
+    description: str = ""
+    address: str
+    latitude: float
+    longitude: float
+    service_radius_km: float
+    typical_beneficiaries: int
+    daily_meal_requirement: int
+    max_capacity_meals: int
+    accepts_veg: bool
+    accepts_non_veg: bool
+    verification_status: str
+
+
+class TakerProfileUpdateRequest(BaseModel):
+    organization_name: str | None = Field(default=None, min_length=1, max_length=255)
+    taker_type: TakerType | None = None
+    contact_phone: str | None = Field(default=None, max_length=50)
+    address: str | None = Field(default=None, max_length=500)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    service_radius_km: float | None = Field(default=None, gt=0.0, le=200.0)
+    typical_beneficiaries: int | None = Field(default=None, ge=1, le=100000)
+    max_capacity_meals: int | None = Field(default=None, ge=1, le=100000)
+    accepts_veg: bool | None = None
+    accepts_non_veg: bool | None = None
+
+    @model_validator(mode="after")
+    def _validate_dietary(self) -> TakerProfileUpdateRequest:
+        if self.accepts_veg is False and self.accepts_non_veg is False:
+            raise ValueError("Taker must accept at least one dietary type (veg or non_veg)")
+        return self
+
+
+class TeamMemberCreateRequest(BaseModel):
+    full_name: str = Field(min_length=1, max_length=255)
+    email: EmailStr
+    phone: str = Field(default="", max_length=50)
+    role: str = Field(default="pickup_coordinator", max_length=64)
+
+
+class TeamMemberResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    full_name: str
+    email: str
+    phone: str
+    role: str
+
+
+class CoordinatorAssignRequest(BaseModel):
+    coordinator_name: str = Field(default="", max_length=255)

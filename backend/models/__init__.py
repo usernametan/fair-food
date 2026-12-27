@@ -11,6 +11,7 @@ from models.entities import (
     Notification,
     ProviderProfile,
     TakerProfile,
+    TeamMember,
     User,
 )
 from models.enums import (
@@ -41,6 +42,7 @@ __all__ = [
     "RequestStatus",
     "TakerProfile",
     "TakerType",
+    "TeamMember",
     "UrgencyLevel",
     "User",
     "UserRole",

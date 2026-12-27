@@ -10,16 +10,24 @@ from database import get_db
 from dtos.auth_dtos import FeedbackResponse, NotificationResponse
 from dtos.taker_dtos import (
     BatchRequestCreate,
+    CoordinatorAssignRequest,
     DeclineRequest,
     TakerActivityResponse,
     TakerAllocationItem,
+    TakerBatchDetailResponse,
     TakerDashboardResponse,
     TakerFeedItem,
     TakerFeedbackHistoryItem,
     TakerFeedbackRequest,
     TakerHistoryItem,
     TakerInsightsResponse,
+    TakerPickupListItem,
+    TakerProfileDetail,
+    TakerProfileUpdateRequest,
     TakerRequestItem,
+    TakerRequestListItem,
+    TeamMemberCreateRequest,
+    TeamMemberResponse,
 )
 from models import User, UserRole
 from security import require_roles
@@ -54,6 +62,86 @@ def create_request(
     db: Session = Depends(get_db),
 ) -> TakerRequestItem:
     return taker_service.taker_create_request(db, current_user, batch_id, payload)
+
+
+@router.get("/batches/{batch_id}", response_model=TakerBatchDetailResponse)
+def get_batch_detail(
+    batch_id: int,
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> TakerBatchDetailResponse:
+    return taker_service.taker_get_batch_detail(db, current_user, batch_id)
+
+
+@router.get("/requests", response_model=list[TakerRequestListItem])
+def list_requests(
+    status_filter: str | None = Query(default=None, alias="status"),
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> list[TakerRequestListItem]:
+    return taker_service.taker_list_requests(db, current_user, status_filter=status_filter)
+
+
+@router.get("/pickups", response_model=list[TakerPickupListItem])
+def list_pickups(
+    status_filter: str | None = Query(default=None, alias="status"),
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> list[TakerPickupListItem]:
+    return taker_service.taker_list_pickups(db, current_user, status_filter=status_filter)
+
+
+@router.post("/allocations/{allocation_id}/coordinator", response_model=TakerAllocationItem)
+def assign_coordinator(
+    allocation_id: int,
+    payload: CoordinatorAssignRequest,
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> TakerAllocationItem:
+    return taker_service.taker_assign_coordinator(db, current_user, allocation_id, payload)
+
+
+@router.get("/profile", response_model=TakerProfileDetail)
+def get_profile(
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> TakerProfileDetail:
+    return taker_service.taker_get_profile(db, current_user)
+
+
+@router.put("/profile", response_model=TakerProfileDetail)
+def update_profile(
+    payload: TakerProfileUpdateRequest,
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> TakerProfileDetail:
+    return taker_service.taker_update_profile(db, current_user, payload)
+
+
+@router.get("/team", response_model=list[TeamMemberResponse])
+def list_team(
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> list[TeamMemberResponse]:
+    return taker_service.taker_list_team(db, current_user)
+
+
+@router.post("/team", response_model=TeamMemberResponse, status_code=status.HTTP_201_CREATED)
+def add_team_member(
+    payload: TeamMemberCreateRequest,
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> TeamMemberResponse:
+    return taker_service.taker_add_team_member(db, current_user, payload)
+
+
+@router.delete("/team/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_team_member(
+    member_id: int,
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> None:
+    taker_service.taker_delete_team_member(db, current_user, member_id)
 
 
 @router.get("/my-activity", response_model=TakerActivityResponse)
