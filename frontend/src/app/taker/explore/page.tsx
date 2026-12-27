@@ -13,9 +13,9 @@ import {
 } from "@/components/taker/TakerHelpers";
 
 interface FeedItem {
-  id: number;
+  batch_id: number;
   title: string;
-  provider_name: string;
+  provider_organization: string;
   category: string;
   dietary_type: string;
   remaining_quantity: number;
@@ -26,7 +26,8 @@ interface FeedItem {
   eta_minutes: number;
   photo_url: string | null;
   request_window_ends_at: string;
-  my_request: { requested_meals: number; status: string } | null;
+  own_request_status: string | null;
+  own_requested_meals: number | null;
 }
 
 export default function ExploreFoodPage() {
@@ -56,11 +57,11 @@ export default function ExploreFoodPage() {
   const mapMarkers: MapMarker[] = useMemo(
     () =>
       items.map((b) => ({
-        id: `batch-${b.id}`,
+        id: `batch-${b.batch_id}`,
         lat: b.latitude,
         lng: b.longitude,
         label: b.title,
-        sublabel: `${b.provider_name} · ${b.remaining_quantity} meals`,
+        sublabel: `${b.provider_organization} · ${b.remaining_quantity} meals`,
         kind: "open_batch",
       })),
     [items]
@@ -154,8 +155,8 @@ export default function ExploreFoodPage() {
         <div className="space-y-3">
           {items.map((b) => (
             <Link
-              key={b.id}
-              href={`/taker/batches/${b.id}`}
+              key={b.batch_id}
+              href={`/taker/batches/${b.batch_id}`}
               className="rounded-[16px] bg-taker-surface border border-taker-brown/12 p-4 flex flex-col sm:flex-row sm:items-center gap-4 hover:border-taker-olive transition shadow-editorial"
             >
               <img src={resolveFoodImage(b.photo_url, b.category)} alt={b.title} className="h-20 w-full sm:w-32 rounded-[12px] object-cover shrink-0" />
@@ -164,12 +165,12 @@ export default function ExploreFoodPage() {
                   <h3 className="font-display text-lg font-bold text-taker-brownDark">{b.title}</h3>
                   <span className="rounded-full bg-taker-tea px-2 py-0.5 text-[10px] font-semibold uppercase text-taker-brown">{b.dietary_type}</span>
                 </div>
-                <p className="text-xs text-taker-brown/75 mt-0.5">{b.provider_name} · {b.distance_km} km (~{Math.round(b.eta_minutes)}m) · {b.remaining_quantity} meals</p>
+                <p className="text-xs text-taker-brown/75 mt-0.5">{b.provider_organization} · {b.distance_km} km (~{Math.round(b.eta_minutes)}m) · {b.remaining_quantity} meals</p>
               </div>
               <div className="flex items-center gap-3 shrink-0">
                 <ServerCountdown targetIso={b.request_window_ends_at} />
-                <span className={`rounded-[10px] px-4 py-2 text-xs font-semibold ${b.my_request ? "bg-taker-tea text-taker-brown" : "bg-taker-copper text-white"}`}>
-                  {b.my_request ? "Requested" : "Request Food"}
+                <span className={`rounded-[10px] px-4 py-2 text-xs font-semibold ${b.own_request_status ? "bg-taker-tea text-taker-brown" : "bg-taker-copper text-white"}`}>
+                  {b.own_request_status ? "Requested" : "Request Food"}
                 </span>
               </div>
             </Link>
@@ -179,14 +180,14 @@ export default function ExploreFoodPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {items.map((b) => (
             <Link
-              key={b.id}
-              href={`/taker/batches/${b.id}`}
+              key={b.batch_id}
+              href={`/taker/batches/${b.batch_id}`}
               className="rounded-[16px] bg-taker-surface border border-taker-brown/12 overflow-hidden shadow-editorial hover:-translate-y-0.5 hover:border-taker-olive transition flex flex-col"
             >
               <div className="aspect-[16/9] relative bg-taker-tea/40 overflow-hidden">
                 <img src={resolveFoodImage(b.photo_url, b.category)} alt={b.title} className="h-full w-full object-cover" />
                 <span className="absolute top-3 left-3 rounded-full bg-taker-surface/95 px-2.5 py-0.5 text-[10px] font-semibold uppercase text-taker-brown shadow-sm">
-                  {b.dietary_type === "veg" ? "Vegetarian" : "Non-Veg"}
+                  {b.dietary_type === "veg" ? "Vegetarian" : b.dietary_type === "mixed" ? "Mixed" : "Non-Veg"}
                 </span>
                 <div className="absolute top-3 right-3">
                   <ServerCountdown targetIso={b.request_window_ends_at} />
@@ -195,7 +196,7 @@ export default function ExploreFoodPage() {
               <div className="p-4 flex-1 flex flex-col justify-between gap-4">
                 <div className="space-y-1.5">
                   <h3 className="font-display text-lg font-bold text-taker-brownDark leading-snug">{b.title}</h3>
-                  <p className="text-xs text-taker-brown/75">{b.provider_name}</p>
+                  <p className="text-xs text-taker-brown/75">{b.provider_organization}</p>
                   <div className="flex flex-wrap items-center gap-3 text-xs text-taker-brown/80 pt-1">
                     <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-taker-olive" /> {b.distance_km} km</span>
                     <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-taker-olive" /> ~{Math.round(b.eta_minutes)}m</span>
@@ -203,9 +204,9 @@ export default function ExploreFoodPage() {
                   </div>
                 </div>
                 <span className={`w-full inline-flex items-center justify-center rounded-[12px] h-[42px] text-sm font-semibold transition ${
-                  b.my_request ? "bg-taker-tea text-taker-brown" : "bg-taker-copper text-white hover:bg-taker-copperHover"
+                  b.own_request_status ? "bg-taker-tea text-taker-brown" : "bg-taker-copper text-white hover:bg-taker-copperHover"
                 }`}>
-                  {b.my_request ? "Request Submitted" : "Request Food"}
+                  {b.own_request_status ? "Request Submitted" : "Request Food"}
                 </span>
               </div>
             </Link>

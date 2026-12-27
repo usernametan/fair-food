@@ -69,7 +69,12 @@ export default function FoodBatchDetailsPage() {
     setBusy(true);
     try {
       const opt = URGENCY_OPTIONS.find((u) => u.key === urgency) || URGENCY_OPTIONS[1];
-      const res = await apiFetch<{ message: string }>(`/api/v1/taker/batches/${batch.id}/request`, {
+      const res = await apiFetch<{
+        id: number;
+        batch_title: string;
+        requested_meals: number;
+        status: string;
+      }>(`/api/v1/taker/batches/${batch.id}/request`, {
         method: "POST",
         body: JSON.stringify({
           requested_meals: Number(meals),
@@ -78,7 +83,9 @@ export default function FoodBatchDetailsPage() {
           notes,
         }),
       });
-      setSuccessMsg(res.message);
+      setSuccessMsg(
+        `Request submitted for ${res.requested_meals} meals of "${res.batch_title}". Status: ${res.status}.`
+      );
       await load();
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : "Submission failed");
