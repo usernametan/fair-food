@@ -16,10 +16,17 @@ interface AuthShellProps {
   eyebrow: string;
   title: string;
   subtitle: string;
+  maxWidthClass?: string;
   children: React.ReactNode;
 }
 
-export function AuthShell({ eyebrow, title, subtitle, children }: AuthShellProps) {
+export function AuthShell({
+  eyebrow,
+  title,
+  subtitle,
+  maxWidthClass = "max-w-[410px]",
+  children,
+}: AuthShellProps) {
   return (
     <div className="relative min-h-screen w-full overflow-hidden bg-[#06212B] flex flex-col">
       <TealMistShader />
@@ -40,15 +47,15 @@ export function AuthShell({ eyebrow, title, subtitle, children }: AuthShellProps
       </header>
 
       {/* Strictly centered glassmorphism login card with perimeter-only ShineBorder */}
-      <main className="relative z-10 flex-1 w-full px-4 sm:px-6 pb-16 pt-4 flex items-center justify-center">
-        <div className="relative w-full max-w-[410px] overflow-hidden rounded-2xl border border-white/10 bg-[#051820]/60 p-7 sm:p-8 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_32px_100px_rgba(0,0,0,0.6)] backdrop-blur-2xl">
+      <main className="relative z-10 flex-1 w-full px-4 sm:px-6 pb-8 pt-2 flex items-center justify-center">
+        <div className={`relative w-full ${maxWidthClass} overflow-hidden rounded-2xl border border-white/10 bg-[#051820]/60 p-6 sm:p-7 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_32px_100px_rgba(0,0,0,0.6)] backdrop-blur-2xl`}>
           <ShineBorder
             borderWidth={1.5}
             duration={7}
             shineColor={["#4FD1C5", "#38BDF8", "#34D399", "#FACC15", "#FB7185", "#4FD1C5"]}
           />
 
-          <div className="relative z-10 space-y-6">
+          <div className="relative z-10 space-y-5">
             <div className="space-y-1.5">
               <p className="font-sans text-[10.5px] font-medium uppercase tracking-[0.2em] text-white/50">
                 {eyebrow}

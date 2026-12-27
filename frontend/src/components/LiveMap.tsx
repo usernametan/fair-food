@@ -79,5 +79,5 @@ export function LiveMap({
     };
   }, [markers, onPickLocation]);
 
-  return <div ref={containerRef} style={{ height }} className="w-full rounded-2xl border border-stone-200 bg-stonepanel" />;
+  return <div ref={containerRef} style={{ height }} className="w-full rounded-2xl border border-[var(--border)] bg-[#0D1412]" />;
 }

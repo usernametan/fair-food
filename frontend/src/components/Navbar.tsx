@@ -10,9 +10,10 @@ export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
 
-  // Home, Auth login screens, and Provider/Taker/Admin Portals own their full-bleed layouts
+  // Home, Auth screens, and Provider/Taker/Admin Portals own their full-bleed layouts
   if (
     pathname === "/" ||
+    pathname === "/register" ||
     pathname?.startsWith("/login") ||
     pathname?.startsWith("/admin") ||
     pathname?.startsWith("/provider") ||
