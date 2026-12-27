@@ -68,6 +68,12 @@ class AdminManualAssignRequest(BaseModel):
     reason: str = Field(default="Manual admin assignment", max_length=500)
 
 
+class AdminAllocationOverrideRequest(BaseModel):
+    taker_id: int | None = None
+    allocated_meals: int | None = Field(default=None, gt=0)
+    reason: str = Field(default="Manual admin override", max_length=500)
+
+
 class AdminAllocationDetail(BaseModel):
     id: int
     batch_id: int

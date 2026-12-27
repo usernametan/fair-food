@@ -453,3 +453,126 @@ def test_admin_toggle_pause_force_allocate_and_manual_assign(
     }
     assert "batch.pause_toggled" in audit_actions
     assert "allocation.manual_assign" in audit_actions
+
+
+def test_admin_override_reassignment_and_cancel_allocation(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_login, prov, taker1 = _setup_admin_provider_taker(client, db_session)
+    taker2 = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "admin_test_taker2@example.com",
+            "password": "Password123!",
+            "full_name": "Shelter Coordinator",
+            "role": "taker",
+            "organization_name": "Starlight Shelter",
+            "taker_type": "shelter",
+            "latitude": 12.979,
+            "longitude": 77.614,
+            "service_radius_km": 15.0,
+            "max_capacity_meals": 80,
+            "accepts_veg": True,
+            "accepts_non_veg": True,
+        },
+    ).json()
+
+    a_hdr = {"Authorization": f"Bearer {admin_login['access_token']}"}
+    p_hdr = {"Authorization": f"Bearer {prov['access_token']}"}
+    t1_hdr = {"Authorization": f"Bearer {taker1['access_token']}"}
+    t2_hdr = {"Authorization": f"Bearer {taker2['access_token']}"}
+
+    t1_pid = taker1["user"]["taker_profile"]["id"]
+    t2_pid = taker2["user"]["taker_profile"]["id"]
+
+    now = utcnow()
+    batch = client.post(
+        "/api/v1/provider/batches",
+        headers=p_hdr,
+        json={
+            "title": "Override Test Batch",
+            "dietary_type": "veg",
+            "total_quantity": 30,
+            "prepared_at": (now - timedelta(minutes=5)).isoformat(),
+            "pickup_end": (now + timedelta(hours=3)).isoformat(),
+            "pickup_address": "Brigade Road",
+            "latitude": 12.972,
+            "longitude": 77.608,
+            "safety_confirmed": True,
+        },
+    ).json()
+
+    # Manual-assign 20 meals to taker1, then taker1 confirms
+    assigned = client.post(
+        f"/api/v1/admin/batches/{batch['id']}/manual-assign",
+        headers=a_hdr,
+        json={"taker_id": t1_pid, "allocated_meals": 20, "reason": "Initial assign"},
+    ).json()
+    alloc_id = assigned["id"]
+
+    confirmed = client.post(
+        f"/api/v1/taker/allocations/{alloc_id}/confirm", headers=t1_hdr
+    ).json()
+    assert confirmed["status"] == "confirmed"
+
+    # Over-allocation override (> 30 total) rejected -> 400
+    over_override = client.patch(
+        f"/api/v1/admin/allocations/{alloc_id}/override",
+        headers=a_hdr,
+        json={"allocated_meals": 35, "reason": "Too many"},
+    )
+    assert over_override.status_code == 400
+
+    # Reassign to taker2 with 25 meals -> status resets to awaiting_confirmation, both notified
+    reassigned = client.patch(
+        f"/api/v1/admin/allocations/{alloc_id}/override",
+        headers=a_hdr,
+        json={"taker_id": t2_pid, "allocated_meals": 25, "reason": "Closer van"},
+    )
+    assert reassigned.status_code == 200, reassigned.text
+    r_data = reassigned.json()
+    assert r_data["taker_id"] == t2_pid
+    assert r_data["allocated_meals"] == 25
+    assert r_data["status"] == "awaiting_confirmation"
+    assert r_data["confirmed_at"] is None
+    assert r_data["is_manual_override"] is True
+
+    t1_notifs = client.get("/api/v1/taker/notifications", headers=t1_hdr).json()
+    t2_notifs = client.get("/api/v1/taker/notifications", headers=t2_hdr).json()
+    assert any(n["type"] == "allocation_reassigned" for n in t1_notifs)
+    assert any(n["type"] == "allocation_assigned" for n in t2_notifs)
+
+    # Cancel allocation -> releases meals penalty-free and notifies taker2
+    cancelled = client.post(
+        f"/api/v1/admin/allocations/{alloc_id}/cancel",
+        headers=a_hdr,
+        json={"reason": "Kitchen closed early"},
+    )
+    assert cancelled.status_code == 200
+    c_data = cancelled.json()
+    assert c_data["status"] == "cancelled"
+    assert c_data["avoidable_taker_failure"] is False
+
+    # Re-cancelling terminal allocation -> 400
+    assert (
+        client.post(
+            f"/api/v1/admin/allocations/{alloc_id}/cancel",
+            headers=a_hdr,
+            json={"reason": "Second cancel"},
+        ).status_code
+        == 400
+    )
+
+    t2_notifs_after = client.get("/api/v1/taker/notifications", headers=t2_hdr).json()
+    assert any(n["type"] == "allocation_cancelled" for n in t2_notifs_after)
+
+    batch_row = db_session.get(FoodBatch, batch["id"])
+    assert batch_row is not None
+    db_session.refresh(batch_row)
+    assert batch_row.remaining_quantity == 30
+
+    audit_actions = {
+        row["action"] for row in client.get("/api/v1/admin/audit-logs", headers=a_hdr).json()
+    }
+    assert "allocation.override" in audit_actions
+    assert "allocation.cancelled" in audit_actions

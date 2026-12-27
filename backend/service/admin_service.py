@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from database import utcnow
 from dtos.admin_dtos import (
     AdminAllocationDetail,
+    AdminAllocationOverrideRequest,
     AdminBatchDetail,
     AdminIssueItem,
     AdminKpis,
@@ -407,6 +408,214 @@ def admin_manual_assign(
             "batch_id": batch.id,
             "taker_id": taker.id,
             "allocated_meals": payload.allocated_meals,
+            "remaining_quantity": batch.remaining_quantity,
+        },
+    )
+    db.commit()
+    db.refresh(allocation)
+
+    realtime_hub.publish_sync(
+        "allocation.updated",
+        {
+            "batch_id": batch.id,
+            "allocation_id": allocation.id,
+            "status": allocation.status.value,
+        },
+    )
+    return _serialize_admin_allocation(db, allocation)
+
+
+def admin_override_allocation(
+    db: Session,
+    admin_user: User,
+    allocation_id: int,
+    payload: AdminAllocationOverrideRequest,
+) -> AdminAllocationDetail:
+    allocation = allocation_repo.get_allocation_by_id(db, allocation_id, for_update=True)
+    if allocation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Allocation not found"
+        )
+    if allocation.status not in (
+        AllocationStatus.awaiting_confirmation,
+        AllocationStatus.confirmed,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot override allocation in status '{allocation.status.value}'",
+        )
+
+    batch = batch_repo.get_batch_by_id(db, allocation.batch_id, for_update=True)
+    if batch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Food batch not found"
+        )
+
+    old_taker_id = allocation.taker_id
+    old_meals = allocation.allocated_meals
+    new_meals = (
+        payload.allocated_meals if payload.allocated_meals is not None else old_meals
+    )
+    new_taker_id = payload.taker_id if payload.taker_id is not None else old_taker_id
+
+    other_active_meals = (
+        allocation_repo.sum_active_allocated_meals(db, batch.id) - old_meals
+    )
+    max_allowed = batch.total_quantity - other_active_meals
+    if new_meals > max_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Cannot set allocated_meals to {new_meals}; "
+                f"only {max_allowed} meal(s) available on batch"
+            ),
+        )
+
+    new_taker = user_repo.get_taker_by_id(db, new_taker_id)
+    if new_taker is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Target taker not found"
+        )
+    new_taker_user = user_repo.get_user_by_id(db, new_taker.user_id)
+    if new_taker_user is None or not new_taker_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Target taker account is inactive",
+        )
+
+    now = utcnow()
+    config = engine_repo.get_or_create_engine_config(db)
+
+    allocation.allocated_meals = new_meals
+    allocation.is_manual_override = True
+
+    if new_taker_id != old_taker_id:
+        old_taker = user_repo.get_taker_by_id(db, old_taker_id)
+        if old_taker is not None:
+            create_notification(
+                db,
+                user_id=old_taker.user_id,
+                title="Allocation Reassigned",
+                body=(
+                    f"Your allocation for '{batch.title}' was reassigned "
+                    "by an administrator."
+                ),
+                notif_type="allocation_reassigned",
+            )
+        route = estimate_route(
+            new_taker.latitude, new_taker.longitude, batch.latitude, batch.longitude
+        )
+        allocation.taker_id = new_taker.id
+        allocation.request_id = None
+        allocation.pickup_code = generate_pickup_code()
+        allocation.otp_failed_attempts = 0
+        allocation.status = AllocationStatus.awaiting_confirmation
+        allocation.confirmed_at = None
+        allocation.confirm_expires_at = now + timedelta(
+            minutes=config.confirmation_ttl_minutes
+        )
+        allocation.distance_km = route.distance_km
+        allocation.eta_minutes = route.eta_minutes
+        create_notification(
+            db,
+            user_id=new_taker.user_id,
+            title="Pickup Assigned by Admin",
+            body=(
+                f"You have been assigned {new_meals} meals from '{batch.title}'. "
+                f"Please confirm within {config.confirmation_ttl_minutes} minutes."
+            ),
+            notif_type="allocation_assigned",
+        )
+
+    sync_batch_quantity_and_status(db, batch)
+
+    log_audit(
+        db,
+        action="allocation.override",
+        target_type="allocation",
+        target_id=allocation.id,
+        actor=admin_user,
+        reason=payload.reason,
+        details={
+            "batch_id": batch.id,
+            "old_taker_id": old_taker_id,
+            "new_taker_id": allocation.taker_id,
+            "old_meals": old_meals,
+            "new_meals": allocation.allocated_meals,
+            "remaining_quantity": batch.remaining_quantity,
+        },
+    )
+    db.commit()
+    db.refresh(allocation)
+
+    realtime_hub.publish_sync(
+        "allocation.updated",
+        {
+            "batch_id": batch.id,
+            "allocation_id": allocation.id,
+            "status": allocation.status.value,
+        },
+    )
+    return _serialize_admin_allocation(db, allocation)
+
+
+def admin_cancel_allocation(
+    db: Session, admin_user: User, allocation_id: int, payload: AdminReasonRequest | None
+) -> AdminAllocationDetail:
+    allocation = allocation_repo.get_allocation_by_id(db, allocation_id, for_update=True)
+    if allocation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Allocation not found"
+        )
+    if allocation.status not in (
+        AllocationStatus.awaiting_confirmation,
+        AllocationStatus.confirmed,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot cancel allocation in status '{allocation.status.value}'",
+        )
+
+    batch = batch_repo.get_batch_by_id(db, allocation.batch_id, for_update=True)
+    if batch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Food batch not found"
+        )
+
+    reason = payload.reason if payload else "Cancelled by administrator"
+    released_meals = allocation.allocated_meals
+    allocation.status = AllocationStatus.cancelled
+    allocation.failure_reason = reason
+    allocation.avoidable_taker_failure = False
+    allocation.is_manual_override = True
+
+    db.flush()
+    sync_batch_quantity_and_status(db, batch, allow_unallocated=True)
+
+    taker = user_repo.get_taker_by_id(db, allocation.taker_id)
+    if taker is not None:
+        create_notification(
+            db,
+            user_id=taker.user_id,
+            title="Allocation Cancelled",
+            body=(
+                f"Your allocation of {released_meals} meals for "
+                f"'{batch.title}' was cancelled."
+            ),
+            notif_type="allocation_cancelled",
+        )
+
+    log_audit(
+        db,
+        action="allocation.cancelled",
+        target_type="allocation",
+        target_id=allocation.id,
+        actor=admin_user,
+        reason=reason,
+        details={
+            "batch_id": batch.id,
+            "taker_id": allocation.taker_id,
+            "released_meals": released_meals,
             "remaining_quantity": batch.remaining_quantity,
         },
     )

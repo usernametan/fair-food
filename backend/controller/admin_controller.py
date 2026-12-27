@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from dtos.admin_dtos import (
     AdminAllocationDetail,
+    AdminAllocationOverrideRequest,
     AdminBatchDetail,
     AdminLiveResponse,
     AdminManualAssignRequest,
@@ -81,6 +82,26 @@ def manual_assign(
     db: Session = Depends(get_db),
 ) -> AdminAllocationDetail:
     return admin_service.admin_manual_assign(db, admin_user, batch_id, payload)
+
+
+@router.patch("/allocations/{allocation_id}/override", response_model=AdminAllocationDetail)
+def override_allocation(
+    allocation_id: int,
+    payload: AdminAllocationOverrideRequest,
+    admin_user: User = Depends(require_roles(UserRole.admin)),
+    db: Session = Depends(get_db),
+) -> AdminAllocationDetail:
+    return admin_service.admin_override_allocation(db, admin_user, allocation_id, payload)
+
+
+@router.post("/allocations/{allocation_id}/cancel", response_model=AdminAllocationDetail)
+def cancel_allocation(
+    allocation_id: int,
+    payload: AdminReasonRequest | None = None,
+    admin_user: User = Depends(require_roles(UserRole.admin)),
+    db: Session = Depends(get_db),
+) -> AdminAllocationDetail:
+    return admin_service.admin_cancel_allocation(db, admin_user, allocation_id, payload)
 
 
 @router.get("/audit-logs", response_model=list[AuditLogResponse])
