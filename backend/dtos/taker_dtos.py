@@ -94,3 +94,115 @@ class TakerFeedbackRequest(BaseModel):
     accuracy_rating: int = Field(ge=1, le=5)
     comment: str | None = Field(default=None, max_length=1000)
     issue_reported: bool = False
+
+
+class TakerMonthlyPoint(BaseModel):
+    month: str
+    meals: int
+
+
+class TakerCategoryPoint(BaseModel):
+    category: str
+    meals: int
+
+
+class TakerProviderPoint(BaseModel):
+    provider: str
+    meals: int
+
+
+class TakerDashboardKpis(BaseModel):
+    total_meals_collected: int
+    active_requests: int
+    upcoming_pickups: int
+    successful_collections: int
+    unread_notifications: int
+
+
+class TakerDashboardMyReq(BaseModel):
+    status: RequestStatus
+
+
+class TakerDashboardNearbyBatch(BaseModel):
+    id: int
+    title: str
+    provider_name: str
+    category: str
+    dietary_type: DietaryType
+    remaining_quantity: int
+    distance_km: float
+    eta_minutes: float
+    photo_url: str | None = None
+    request_window_ends_at: datetime
+    my_request: TakerDashboardMyReq | None = None
+
+
+class TakerDashboardUpcomingPickup(BaseModel):
+    id: int
+    batch_title: str
+    provider_name: str
+    allocated_meals: int
+    status: AllocationStatus
+    pickup_end: datetime
+    confirm_expires_at: datetime | None = None
+
+
+class TakerDashboardActiveRequest(BaseModel):
+    id: int
+    batch_id: int
+    batch_title: str
+    batch_photo_url: str | None = None
+    provider_name: str
+    requested_meals: int
+    status: RequestStatus
+    request_window_ends_at: datetime
+
+
+class TakerDashboardActivityItem(BaseModel):
+    id: int
+    title: str
+    body: str
+    created_at: datetime
+
+
+class TakerDashboardResponse(BaseModel):
+    organization_name: str
+    kpis: TakerDashboardKpis
+    nearby_batches: list[TakerDashboardNearbyBatch]
+    upcoming_pickups: list[TakerDashboardUpcomingPickup]
+    active_requests: list[TakerDashboardActiveRequest]
+    recent_activity: list[TakerDashboardActivityItem]
+
+
+class TakerInsightsResponse(BaseModel):
+    total_meals_collected: int
+    successful_collections: int
+    avg_meals_per_pickup: float
+    providers_collected_from: int
+    monthly_trend: list[TakerMonthlyPoint]
+    category_distribution: list[TakerCategoryPoint]
+    provider_summary: list[TakerProviderPoint]
+
+
+class TakerHistoryItem(BaseModel):
+    id: int
+    batch_title: str
+    batch_photo_url: str | None = None
+    provider_name: str
+    allocated_meals: int
+    collected_meals: int | None = None
+    status: AllocationStatus
+    collected_at: datetime | None = None
+    created_at: datetime
+
+
+class TakerFeedbackHistoryItem(BaseModel):
+    id: int
+    batch_title: str
+    provider_name: str
+    freshness_rating: int
+    quality_rating: int
+    packaging_rating: int
+    accuracy_rating: int
+    comment: str
+    issue_reported: bool

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -12,8 +13,12 @@ from dtos.taker_dtos import (
     DeclineRequest,
     TakerActivityResponse,
     TakerAllocationItem,
+    TakerDashboardResponse,
     TakerFeedItem,
+    TakerFeedbackHistoryItem,
     TakerFeedbackRequest,
+    TakerHistoryItem,
+    TakerInsightsResponse,
     TakerRequestItem,
 )
 from models import User, UserRole
@@ -90,6 +95,55 @@ def submit_feedback(
     db: Session = Depends(get_db),
 ) -> FeedbackResponse:
     return taker_service.taker_submit_feedback(db, current_user, allocation_id, payload)
+
+
+@router.get("/dashboard", response_model=TakerDashboardResponse)
+def get_dashboard(
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> TakerDashboardResponse:
+    return taker_service.taker_get_dashboard(db, current_user)
+
+
+@router.get("/insights", response_model=TakerInsightsResponse)
+def get_insights(
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> TakerInsightsResponse:
+    return taker_service.taker_get_insights(db, current_user)
+
+
+@router.get("/history", response_model=list[TakerHistoryItem])
+def get_history(
+    search: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> list[TakerHistoryItem]:
+    return taker_service.taker_get_history(
+        db, current_user, search=search, status_filter=status_filter
+    )
+
+
+@router.get("/history/export")
+def export_history(
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    csv_data = taker_service.taker_export_history_csv(db, current_user)
+    return StreamingResponse(
+        iter([csv_data]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="fairfood-collections.csv"'},
+    )
+
+
+@router.get("/feedback", response_model=list[TakerFeedbackHistoryItem])
+def list_feedback(
+    current_user: User = Depends(require_roles(UserRole.taker)),
+    db: Session = Depends(get_db),
+) -> list[TakerFeedbackHistoryItem]:
+    return taker_service.taker_list_feedback(db, current_user)
 
 
 @router.get("/notifications", response_model=list[NotificationResponse])

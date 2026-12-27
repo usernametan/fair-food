@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+import csv
 from datetime import timedelta
+import io
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -14,8 +17,21 @@ from dtos.taker_dtos import (
     DeclineRequest,
     TakerActivityResponse,
     TakerAllocationItem,
+    TakerCategoryPoint,
+    TakerDashboardActiveRequest,
+    TakerDashboardActivityItem,
+    TakerDashboardKpis,
+    TakerDashboardMyReq,
+    TakerDashboardNearbyBatch,
+    TakerDashboardResponse,
+    TakerDashboardUpcomingPickup,
     TakerFeedItem,
+    TakerFeedbackHistoryItem,
     TakerFeedbackRequest,
+    TakerHistoryItem,
+    TakerInsightsResponse,
+    TakerMonthlyPoint,
+    TakerProviderPoint,
     TakerRequestItem,
 )
 from models import (
@@ -482,3 +498,215 @@ def taker_submit_feedback(
     db.commit()
     db.refresh(fb)
     return FeedbackResponse.model_validate(fb)
+
+
+def taker_get_dashboard(db: Session, user: User) -> TakerDashboardResponse:
+    taker = _require_taker_profile(db, user)
+    allocs = allocation_repo.list_allocations_for_taker(db, taker.id)
+    reqs = batch_repo.list_requests_for_taker(db, taker.id)
+    notifs = engine_repo.list_notifications_for_user(db, user.id, limit=10)
+    feed = taker_get_feed(db, user)
+
+    collected = [a for a in allocs if a.status == AllocationStatus.collected]
+    upcoming = [
+        a
+        for a in allocs
+        if a.status in (AllocationStatus.awaiting_confirmation, AllocationStatus.confirmed)
+    ]
+    active_reqs = [r for r in reqs if r.status == RequestStatus.pending]
+
+    nearby_batches = [
+        TakerDashboardNearbyBatch(
+            id=f.batch_id,
+            title=f.title,
+            provider_name=f.provider_organization,
+            category=f.category,
+            dietary_type=f.dietary_type,
+            remaining_quantity=f.remaining_quantity,
+            distance_km=f.distance_km,
+            eta_minutes=f.eta_minutes,
+            photo_url=f.photo_url,
+            request_window_ends_at=f.request_window_ends_at,
+            my_request=TakerDashboardMyReq(status=f.own_request_status)
+            if f.own_request_status
+            else None,
+        )
+        for f in feed[:6]
+    ]
+
+    upcoming_pickups: list[TakerDashboardUpcomingPickup] = []
+    for a in upcoming[:6]:
+        batch = batch_repo.get_batch_by_id(db, a.batch_id)
+        prov = user_repo.get_provider_by_id(db, batch.provider_id) if batch else None
+        upcoming_pickups.append(
+            TakerDashboardUpcomingPickup(
+                id=a.id,
+                batch_title=batch.title if batch else "",
+                provider_name=prov.organization_name if prov else "",
+                allocated_meals=a.allocated_meals,
+                status=a.status,
+                pickup_end=batch.pickup_end if batch else a.created_at,
+                confirm_expires_at=a.confirm_expires_at,
+            )
+        )
+
+    active_req_items: list[TakerDashboardActiveRequest] = []
+    for r in active_reqs[:6]:
+        batch = batch_repo.get_batch_by_id(db, r.batch_id)
+        prov = user_repo.get_provider_by_id(db, batch.provider_id) if batch else None
+        active_req_items.append(
+            TakerDashboardActiveRequest(
+                id=r.id,
+                batch_id=r.batch_id,
+                batch_title=batch.title if batch else "",
+                batch_photo_url=batch.photo_url if batch else None,
+                provider_name=prov.organization_name if prov else "",
+                requested_meals=r.requested_meals,
+                status=r.status,
+                request_window_ends_at=batch.request_window_ends_at if batch else r.created_at,
+            )
+        )
+
+    recent_activity = [
+        TakerDashboardActivityItem(
+            id=n.id, title=n.title, body=n.body, created_at=n.created_at
+        )
+        for n in notifs[:8]
+    ]
+
+    return TakerDashboardResponse(
+        organization_name=taker.organization_name,
+        kpis=TakerDashboardKpis(
+            total_meals_collected=sum(a.collected_meals or a.allocated_meals for a in collected),
+            active_requests=len(active_reqs),
+            upcoming_pickups=len(upcoming),
+            successful_collections=len(collected),
+            unread_notifications=sum(1 for n in notifs if not n.is_read),
+        ),
+        nearby_batches=nearby_batches,
+        upcoming_pickups=upcoming_pickups,
+        active_requests=active_req_items,
+        recent_activity=recent_activity,
+    )
+
+
+def taker_get_insights(db: Session, user: User) -> TakerInsightsResponse:
+    taker = _require_taker_profile(db, user)
+    allocs = allocation_repo.list_allocations_for_taker(db, taker.id)
+    collected = [a for a in allocs if a.status == AllocationStatus.collected]
+    monthly: dict[str, int] = defaultdict(int)
+    by_cat: dict[str, int] = defaultdict(int)
+    by_prov: dict[str, int] = defaultdict(int)
+    prov_ids: set[int] = set()
+
+    for a in collected:
+        meals = a.collected_meals or a.allocated_meals
+        ts = a.collected_at or a.created_at
+        monthly[ts.strftime("%b %Y")] += meals
+        batch = batch_repo.get_batch_by_id(db, a.batch_id)
+        if batch is not None:
+            by_cat[batch.category.replace("_", " ").title()] += meals
+            prov_ids.add(batch.provider_id)
+            prov = user_repo.get_provider_by_id(db, batch.provider_id)
+            by_prov[prov.organization_name if prov else "Provider"] += meals
+
+    if not monthly:
+        monthly[utcnow().strftime("%b %Y")] = 0
+
+    total_meals = sum(a.collected_meals or a.allocated_meals for a in collected)
+    avg_meals = round(total_meals / len(collected), 1) if collected else 0.0
+
+    return TakerInsightsResponse(
+        total_meals_collected=total_meals,
+        successful_collections=len(collected),
+        avg_meals_per_pickup=avg_meals,
+        providers_collected_from=len(prov_ids),
+        monthly_trend=[TakerMonthlyPoint(month=m, meals=v) for m, v in monthly.items()],
+        category_distribution=[TakerCategoryPoint(category=k, meals=v) for k, v in by_cat.items()],
+        provider_summary=[TakerProviderPoint(provider=k, meals=v) for k, v in by_prov.items()],
+    )
+
+
+def taker_get_history(
+    db: Session,
+    user: User,
+    *,
+    search: str | None = None,
+    status_filter: str | None = None,
+) -> list[TakerHistoryItem]:
+    taker = _require_taker_profile(db, user)
+    allocs = allocation_repo.list_allocations_for_taker(db, taker.id)
+    want = status_filter.strip().lower() if status_filter and status_filter.lower() != "all" else None
+    needle = search.strip().lower() if search and search.strip() else None
+
+    rows: list[TakerHistoryItem] = []
+    for a in allocs:
+        if want and a.status.value != want:
+            continue
+        batch = batch_repo.get_batch_by_id(db, a.batch_id)
+        prov = user_repo.get_provider_by_id(db, batch.provider_id) if batch else None
+        title = batch.title if batch else ""
+        prov_name = prov.organization_name if prov else ""
+        if needle and needle not in title.lower() and needle not in prov_name.lower():
+            continue
+        rows.append(
+            TakerHistoryItem(
+                id=a.id,
+                batch_title=title,
+                batch_photo_url=batch.photo_url if batch else None,
+                provider_name=prov_name,
+                allocated_meals=a.allocated_meals,
+                collected_meals=a.collected_meals,
+                status=a.status,
+                collected_at=a.collected_at,
+                created_at=a.created_at,
+            )
+        )
+    return rows
+
+
+def taker_export_history_csv(db: Session, user: User) -> str:
+    rows = taker_get_history(db, user)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        ["Allocation ID", "Food", "Provider", "Allocated", "Collected", "Status", "Collected At", "Created At"]
+    )
+    for r in rows:
+        writer.writerow(
+            [
+                r.id,
+                r.batch_title,
+                r.provider_name,
+                r.allocated_meals,
+                r.collected_meals if r.collected_meals is not None else "",
+                r.status.value,
+                r.collected_at.isoformat() if r.collected_at else "",
+                r.created_at.isoformat(),
+            ]
+        )
+    return buf.getvalue()
+
+
+def taker_list_feedback(db: Session, user: User) -> list[TakerFeedbackHistoryItem]:
+    _require_taker_profile(db, user)
+    rows = engine_repo.list_feedback_by_author(db, user.id)
+    out: list[TakerFeedbackHistoryItem] = []
+    for fb in rows:
+        alloc = allocation_repo.get_allocation_by_id(db, fb.allocation_id)
+        batch = batch_repo.get_batch_by_id(db, alloc.batch_id) if alloc else None
+        prov = user_repo.get_provider_by_id(db, batch.provider_id) if batch else None
+        out.append(
+            TakerFeedbackHistoryItem(
+                id=fb.id,
+                batch_title=batch.title if batch else "",
+                provider_name=prov.organization_name if prov else "",
+                freshness_rating=fb.freshness_rating or 0,
+                quality_rating=fb.quality_rating or 0,
+                packaging_rating=fb.packaging_rating or 0,
+                accuracy_rating=fb.accuracy_rating or 0,
+                comment=fb.comment or "",
+                issue_reported=fb.issue_reported,
+            )
+        )
+    return out
