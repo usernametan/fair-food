@@ -30,14 +30,40 @@ When initializing a fresh PostgreSQL instance directly from SQL files:
 6. `infra/02_roles_and_grants.sql` → `03_rls_policies.sql` → `04_postgres_tuning.sql`
 7. `seed/01_seed_data.sql`
 
-## Quick Start (Local Docker)
+## Quick Start (Local & Production-Shaped Docker)
 
 ```bash
+# Local dev stack (Postgres 16 + PostGIS + Redis)
 cp database/infra/.env.example database/infra/.env
-docker compose -f database/infra/docker-compose.yml up -d
+make -f database/infra/Makefile apply-all
+
+# Alembic migrations (always connect directly to port 5432, bypassing PgBouncer)
+make -f database/infra/Makefile migrate
+
+# Production-shaped overlay (adds streaming read replica + PgBouncer + resource limits)
+docker compose -f database/infra/docker-compose.yml \
+               -f database/infra/docker-compose.prod.yml up -d
 ```
+
+## Key Operations & Verification Scripts
+
+| File | Purpose |
+| --- | --- |
+| `infra/02_roles_and_grants.sql` | 4 least-privilege roles (`migrator`, `app`, `scheduler`, `analytics`) + column secrecy |
+| `infra/03_rls_policies.sql` | 16 RLS policies enforcing tenant/role isolation via `SET LOCAL` GUCs |
+| `infra/04_postgres_tuning.sql` | Per-table `fillfactor`, aggressive `autovacuum`, and role-scoped timeouts |
+| `infra/05_verify_schema.sql` | Post-deploy verification gate (extensions, 13 tables, constraints, indexes, RLS, roles) |
+| `infra/06_monitoring_queries.sql` | Lock-wait blocker tree, `pg_stat_statements`, bloat, cache hit, replica lag |
+| `infra/07_replica_replication_setup.sql` | Streaming replication role template & physical replication slot |
+| `infra/08_postgis_radius_benchmark.sql` | PostGIS `ST_DWithin` (`GIST`) vs Haversine `EXPLAIN (ANALYZE, BUFFERS)` checks |
+| `infra/pgbouncer/` | Transaction-pooling config & SCRAM-SHA-256 `userlist.txt.example` |
+| `infra/pgbackrest.conf.example` | Encrypted S3-compatible PITR & continuous async WAL archiving template |
+| `migrations/versions/0001..0003` | Baseline v1 → hardening/telemetry → PostGIS & RLS Alembic chain |
+| `tests/core/` | Static contract tests + live PostgreSQL constraint, cascade, RLS & infra tests |
+| `docs/schema.md` | Mermaid ER diagram, full dictionary, lock-order & backend wiring contract |
 
 ## Global Rules
 
 - **UTC everywhere:** All timestamp columns are `TIMESTAMPTZ NOT NULL` stored in UTC.
 - **Lock ordering:** Always acquire locks in order `food_batches` → `allocations` → `taker_profiles` (`ORDER BY id ASC`) to prevent deadlocks.
+- **PgBouncer + RLS:** Always use transaction-local `SET LOCAL app.current_user_id` / `app.current_role`, never session-wide `SET`.
