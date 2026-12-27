@@ -62,6 +62,12 @@ class AdminReasonRequest(BaseModel):
     reason: str = Field(default="Admin action", max_length=500)
 
 
+class AdminManualAssignRequest(BaseModel):
+    taker_id: int
+    allocated_meals: int = Field(gt=0)
+    reason: str = Field(default="Manual admin assignment", max_length=500)
+
+
 class AdminAllocationDetail(BaseModel):
     id: int
     batch_id: int

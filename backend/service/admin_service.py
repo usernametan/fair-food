@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -12,6 +14,7 @@ from dtos.admin_dtos import (
     AdminIssueItem,
     AdminKpis,
     AdminLiveResponse,
+    AdminManualAssignRequest,
     AdminProviderSummary,
     AdminReasonRequest,
     AdminRequestDetail,
@@ -23,8 +26,16 @@ from dtos.admin_dtos import (
 )
 from models import Allocation, AllocationStatus, BatchStatus, FoodBatch, User
 from repo import allocation_repo, batch_repo, engine_repo, user_repo
-from service.allocator import log_audit
+from service.allocator import (
+    allocate_batch_requests,
+    generate_pickup_code,
+    log_audit,
+    sync_batch_quantity_and_status,
+)
+from service.fairness import record_fairness_delta
+from service.notifications import create_notification
 from service.realtime import realtime_hub
+from service.routing import estimate_route
 
 
 def _serialize_admin_allocation(db: Session, alloc: Allocation) -> AdminAllocationDetail:
@@ -243,6 +254,174 @@ def admin_update_engine_config(
 
     realtime_hub.publish_sync("engine_config.updated", {"status": "updated"})
     return EngineConfigResponse.model_validate(config)
+
+
+def admin_toggle_batch_pause(
+    db: Session, admin_user: User, batch_id: int, payload: AdminReasonRequest | None
+) -> AdminBatchDetail:
+    batch = batch_repo.get_batch_by_id(db, batch_id, for_update=True)
+    if batch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Food batch not found"
+        )
+
+    batch.auto_allocate_paused = not batch.auto_allocate_paused
+    log_audit(
+        db,
+        action="batch.pause_toggled",
+        target_type="food_batch",
+        target_id=batch.id,
+        actor=admin_user,
+        reason=(payload.reason if payload else "Admin toggled auto-allocation pause"),
+        details={"auto_allocate_paused": batch.auto_allocate_paused},
+    )
+    db.commit()
+    db.refresh(batch)
+
+    realtime_hub.publish_sync(
+        "allocation.updated", {"batch_id": batch.id, "status": batch.status.value}
+    )
+    return _serialize_admin_batch(db, batch)
+
+
+def admin_force_allocate(
+    db: Session, admin_user: User, batch_id: int, payload: AdminReasonRequest | None
+) -> AdminBatchDetail:
+    batch = batch_repo.get_batch_by_id(db, batch_id)
+    if batch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Food batch not found"
+        )
+    if batch.status in (BatchStatus.cancelled, BatchStatus.expired, BatchStatus.completed):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot allocate batch in status '{batch.status.value}'",
+        )
+
+    allocate_batch_requests(
+        db,
+        batch.id,
+        actor=admin_user,
+        reason=(payload.reason if payload else "Admin triggered force allocation"),
+        commit=True,
+    )
+    db.refresh(batch)
+    return _serialize_admin_batch(db, batch)
+
+
+def admin_manual_assign(
+    db: Session, admin_user: User, batch_id: int, payload: AdminManualAssignRequest
+) -> AdminAllocationDetail:
+    batch = batch_repo.get_batch_by_id(db, batch_id, for_update=True)
+    if batch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Food batch not found"
+        )
+    if batch.status in (BatchStatus.cancelled, BatchStatus.expired, BatchStatus.completed):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot manually assign batch in status '{batch.status.value}'",
+        )
+
+    taker = user_repo.get_taker_by_id(db, payload.taker_id)
+    if taker is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Taker profile not found"
+        )
+    taker_user = user_repo.get_user_by_id(db, taker.user_id)
+    if taker_user is None or not taker_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Target taker account is inactive",
+        )
+
+    active_meals = allocation_repo.sum_active_allocated_meals(db, batch.id)
+    remaining = batch.total_quantity - active_meals
+    if payload.allocated_meals > remaining:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Requested {payload.allocated_meals} meals exceeds "
+                f"remaining quantity ({remaining})"
+            ),
+        )
+
+    config = engine_repo.get_or_create_engine_config(db)
+    now = utcnow()
+    route = estimate_route(taker.latitude, taker.longitude, batch.latitude, batch.longitude)
+
+    allocation = allocation_repo.create_allocation(
+        db,
+        Allocation(
+            batch_id=batch.id,
+            request_id=None,
+            taker_id=taker.id,
+            allocated_meals=payload.allocated_meals,
+            pickup_code=generate_pickup_code(),
+            status=AllocationStatus.awaiting_confirmation,
+            is_manual_override=True,
+            priority_score=None,
+            score_breakdown_json={"manual_assignment": True, "reason": payload.reason},
+            distance_km=route.distance_km,
+            eta_minutes=route.eta_minutes,
+            confirm_expires_at=now + timedelta(minutes=config.confirmation_ttl_minutes),
+        ),
+    )
+
+    sync_batch_quantity_and_status(db, batch)
+    record_fairness_delta(
+        db, taker.id, meals_offered=payload.allocated_meals, period_date=now.date()
+    )
+
+    create_notification(
+        db,
+        user_id=taker.user_id,
+        title="Manual Pickup Assigned",
+        body=(
+            f"You have been assigned {payload.allocated_meals} meals from '{batch.title}'. "
+            f"Please confirm within {config.confirmation_ttl_minutes} minutes."
+        ),
+        notif_type="allocation_assigned",
+    )
+    provider = user_repo.get_provider_by_id(db, batch.provider_id)
+    if provider is not None:
+        create_notification(
+            db,
+            user_id=provider.user_id,
+            title="Pickup Assigned",
+            body=(
+                f"{taker.organization_name} was assigned {payload.allocated_meals} meals "
+                f"from '{batch.title}'."
+            ),
+            notif_type="batch_allocated",
+        )
+
+    log_audit(
+        db,
+        action="allocation.manual_assign",
+        target_type="allocation",
+        target_id=allocation.id,
+        actor=admin_user,
+        reason=payload.reason,
+        details={
+            "batch_id": batch.id,
+            "taker_id": taker.id,
+            "allocated_meals": payload.allocated_meals,
+            "remaining_quantity": batch.remaining_quantity,
+        },
+    )
+    db.commit()
+    db.refresh(allocation)
+
+    realtime_hub.publish_sync(
+        "allocation.updated",
+        {
+            "batch_id": batch.id,
+            "allocation_id": allocation.id,
+            "status": allocation.status.value,
+        },
+    )
+    return _serialize_admin_allocation(db, allocation)
 
 
 def admin_list_audit_logs(db: Session, limit: int) -> list[AuditLogResponse]:

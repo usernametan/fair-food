@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from database import get_db
 from dtos.admin_dtos import (
+    AdminAllocationDetail,
+    AdminBatchDetail,
     AdminLiveResponse,
+    AdminManualAssignRequest,
     AdminReasonRequest,
     AdminUserItem,
     AuditLogResponse,
@@ -44,6 +47,40 @@ def update_engine_config(
     db: Session = Depends(get_db),
 ) -> EngineConfigResponse:
     return admin_service.admin_update_engine_config(db, admin_user, payload)
+
+
+@router.post("/batches/{batch_id}/toggle-pause", response_model=AdminBatchDetail)
+def toggle_batch_pause(
+    batch_id: int,
+    payload: AdminReasonRequest | None = None,
+    admin_user: User = Depends(require_roles(UserRole.admin)),
+    db: Session = Depends(get_db),
+) -> AdminBatchDetail:
+    return admin_service.admin_toggle_batch_pause(db, admin_user, batch_id, payload)
+
+
+@router.post("/batches/{batch_id}/force-allocate", response_model=AdminBatchDetail)
+def force_allocate(
+    batch_id: int,
+    payload: AdminReasonRequest | None = None,
+    admin_user: User = Depends(require_roles(UserRole.admin)),
+    db: Session = Depends(get_db),
+) -> AdminBatchDetail:
+    return admin_service.admin_force_allocate(db, admin_user, batch_id, payload)
+
+
+@router.post(
+    "/batches/{batch_id}/manual-assign",
+    response_model=AdminAllocationDetail,
+    status_code=status.HTTP_201_CREATED,
+)
+def manual_assign(
+    batch_id: int,
+    payload: AdminManualAssignRequest,
+    admin_user: User = Depends(require_roles(UserRole.admin)),
+    db: Session = Depends(get_db),
+) -> AdminAllocationDetail:
+    return admin_service.admin_manual_assign(db, admin_user, batch_id, payload)
 
 
 @router.get("/audit-logs", response_model=list[AuditLogResponse])

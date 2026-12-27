@@ -8,9 +8,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from database import utcnow
-from models import User, UserRole
+from models import FoodBatch, User, UserRole
 from security import hash_password
 from service.allocator import allocate_batch_requests
+from service.scheduler import run_scheduler_tick
 
 
 def _setup_admin_provider_taker(client: TestClient, db_session: Session):
@@ -292,3 +293,163 @@ def test_admin_engine_config_audit_logs_and_user_suspension(
     actions = [entry["action"] for entry in logs_resp.json()]
     assert "engine_config.updated" in actions
     assert "user.active_toggled" in actions
+
+
+def test_admin_toggle_pause_force_allocate_and_manual_assign(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_login, prov, taker = _setup_admin_provider_taker(client, db_session)
+    a_hdr = {"Authorization": f"Bearer {admin_login['access_token']}"}
+    p_hdr = {"Authorization": f"Bearer {prov['access_token']}"}
+    t_hdr = {"Authorization": f"Bearer {taker['access_token']}"}
+    taker_profile_id = taker["user"]["taker_profile"]["id"]
+    taker_user_id = taker["user"]["id"]
+
+    now = utcnow()
+    # Batch 1: test pause toggle preventing scheduler auto-allocation, then force-allocate
+    b1 = client.post(
+        "/api/v1/provider/batches",
+        headers=p_hdr,
+        json={
+            "title": "Curd Rice Trays",
+            "dietary_type": "veg",
+            "total_quantity": 30,
+            "prepared_at": (now - timedelta(minutes=10)).isoformat(),
+            "pickup_end": (now + timedelta(hours=3)).isoformat(),
+            "pickup_address": "Brigade Road",
+            "latitude": 12.972,
+            "longitude": 77.608,
+            "safety_confirmed": True,
+        },
+    ).json()
+
+    assert (
+        client.post(
+            f"/api/v1/taker/batches/{b1['id']}/request",
+            headers=t_hdr,
+            json={"requested_meals": 30, "urgency_level": "immediate", "needed_within_hours": 1.0},
+        ).status_code
+        == 201
+    )
+
+    # Pause auto-allocation -> scheduler skips batch even after window expires
+    paused = client.post(
+        f"/api/v1/admin/batches/{b1['id']}/toggle-pause",
+        headers=a_hdr,
+        json={"reason": "Hold for manual review"},
+    )
+    assert paused.status_code == 200
+    assert paused.json()["auto_allocate_paused"] is True
+
+    b1_row = db_session.get(FoodBatch, b1["id"])
+    assert b1_row is not None
+    b1_row.request_window_ends_at = now - timedelta(seconds=5)
+    db_session.commit()
+    assert run_scheduler_tick(db_session, now=now)["batches_processed"] == 0
+
+    # Force-allocate runs optimizer immediately
+    forced = client.post(
+        f"/api/v1/admin/batches/{b1['id']}/force-allocate",
+        headers=a_hdr,
+        json={"reason": "Release immediately"},
+    )
+    assert forced.status_code == 200
+    forced_data = forced.json()
+    assert forced_data["status"] == "allocated"
+    assert forced_data["remaining_quantity"] == 0
+    assert len(forced_data["allocations"]) == 1
+    assert forced_data["allocations"][0]["priority_score"] is not None
+
+    # Batch 2: test manual-assign guards (over-allocation, inactive taker, missing batch) and success
+    b2 = client.post(
+        "/api/v1/provider/batches",
+        headers=p_hdr,
+        json={
+            "title": "Emergency Meal Packs",
+            "dietary_type": "veg",
+            "total_quantity": 25,
+            "prepared_at": (now - timedelta(minutes=5)).isoformat(),
+            "pickup_end": (now + timedelta(hours=3)).isoformat(),
+            "pickup_address": "Brigade Road",
+            "latitude": 12.972,
+            "longitude": 77.608,
+            "safety_confirmed": True,
+        },
+    ).json()
+
+    # Missing batch -> 404
+    assert (
+        client.post(
+            "/api/v1/admin/batches/99999/manual-assign",
+            headers=a_hdr,
+            json={"taker_id": taker_profile_id, "allocated_meals": 10},
+        ).status_code
+        == 404
+    )
+
+    # Over-allocation -> 400
+    over_resp = client.post(
+        f"/api/v1/admin/batches/{b2['id']}/manual-assign",
+        headers=a_hdr,
+        json={"taker_id": taker_profile_id, "allocated_meals": 26, "reason": "Too large"},
+    )
+    assert over_resp.status_code == 400
+    assert "exceeds remaining quantity" in over_resp.json()["detail"]
+
+    # Suspend taker -> manual-assign rejected (400)
+    assert (
+        client.patch(
+            f"/api/v1/admin/users/{taker_user_id}/toggle-active",
+            headers=a_hdr,
+            json={"reason": "Temp suspend"},
+        ).status_code
+        == 200
+    )
+    inactive_resp = client.post(
+        f"/api/v1/admin/batches/{b2['id']}/manual-assign",
+        headers=a_hdr,
+        json={"taker_id": taker_profile_id, "allocated_meals": 15, "reason": "Try suspended"},
+    )
+    assert inactive_resp.status_code == 400
+    assert "inactive" in inactive_resp.json()["detail"].lower()
+
+    # Reactivate taker -> manual-assign succeeds (201)
+    assert (
+        client.patch(
+            f"/api/v1/admin/users/{taker_user_id}/toggle-active",
+            headers=a_hdr,
+            json={"reason": "Reactivate"},
+        ).status_code
+        == 200
+    )
+    assigned = client.post(
+        f"/api/v1/admin/batches/{b2['id']}/manual-assign",
+        headers=a_hdr,
+        json={"taker_id": taker_profile_id, "allocated_meals": 15, "reason": "Priority rescue"},
+    )
+    assert assigned.status_code == 201, assigned.text
+    alloc_data = assigned.json()
+    assert alloc_data["is_manual_override"] is True
+    assert alloc_data["allocated_meals"] == 15
+    assert alloc_data["status"] == "awaiting_confirmation"
+    assert len(alloc_data["pickup_code"]) == 4
+
+    # Remaining quantity is now 10 -> requesting 11 fails over-allocation guard
+    second_over = client.post(
+        f"/api/v1/admin/batches/{b2['id']}/manual-assign",
+        headers=a_hdr,
+        json={"taker_id": taker_profile_id, "allocated_meals": 11, "reason": "Exceeds 10 left"},
+    )
+    assert second_over.status_code == 400
+
+    # Both taker and provider received notifications + audit entries exist
+    taker_notifs = client.get("/api/v1/taker/notifications", headers=t_hdr).json()
+    prov_notifs = client.get("/api/v1/provider/notifications", headers=p_hdr).json()
+    assert any(n["type"] == "allocation_assigned" for n in taker_notifs)
+    assert any(n["type"] == "batch_allocated" for n in prov_notifs)
+
+    audit_actions = {
+        row["action"] for row in client.get("/api/v1/admin/audit-logs", headers=a_hdr).json()
+    }
+    assert "batch.pause_toggled" in audit_actions
+    assert "allocation.manual_assign" in audit_actions
