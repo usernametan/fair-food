@@ -1,0 +1,57 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import "leaflet/dist/leaflet.css";
+
+html, body {
+  background: radial-gradient(circle at 88% 4%, #F8E2B4 0%, #FDF4DD 42%, #FAF0D3 100%);
+  background-attachment: fixed;
+  color: #3B3729;
+  -webkit-font-smoothing: antialiased;
+}
+
+.card {
+  @apply bg-[#FFF8E8]/95 border border-[#E6D3AE] rounded-[20px] shadow-editorial;
+}
+
+.provider-card {
+  @apply bg-[#FFF9EB]/95 border border-[#E8D5B0] rounded-[20px] shadow-editorial transition duration-200 hover:shadow-soft hover:border-[#DEC08D];
+}
+
+.provider-card-warm {
+  @apply bg-gradient-to-br from-[#FBE5B7] via-[#F7DCAA] to-[#F1CE8F] border border-[#E3BE80] rounded-[20px] shadow-editorial;
+}
+
+.input {
+  @apply w-full h-11 rounded-[12px] border border-[#DEC9A0] bg-[#FFFBF0] px-3.5 text-sm text-olivecharcoal placeholder:text-[#9A8C72] focus:outline-none focus:ring-2 focus:ring-bronze/35 focus:border-bronze transition;
+}
+
+textarea.input {
+  @apply h-auto py-2.5;
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-[12px] bg-bronze px-5 py-2.5 text-sm font-semibold text-[#FFFDF7] hover:bg-bronze-hover active:scale-[0.98] transition disabled:opacity-50 disabled:cursor-not-allowed shadow-sm;
+}
+
+.btn-bronze {
+  @apply inline-flex items-center justify-center gap-2 rounded-[12px] bg-gradient-to-b from-[#D29556] to-[#BF7E3E] px-5 py-2.5 text-sm font-semibold text-[#FFFDF7] hover:from-[#C48546] hover:to-[#AD6E30] active:scale-[0.98] transition disabled:opacity-50 shadow-sm;
+}
+
+.btn-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded-[12px] border border-[#DAC196] bg-[#F5E7C4] px-4 py-2.5 text-sm font-medium text-olivecharcoal hover:bg-[#EEDBB0] transition disabled:opacity-50;
+}
+
+.btn-amber {
+  @apply inline-flex items-center justify-center gap-2 rounded-[12px] bg-amberwarm px-4 py-2.5 text-sm font-medium text-white hover:bg-[#B36A22] transition disabled:opacity-50;
+}
+
+.btn-danger {
+  @apply inline-flex items-center justify-center gap-2 rounded-[12px] bg-terracotta px-4 py-2.5 text-sm font-medium text-white hover:bg-[#993B1A] transition disabled:opacity-50;
+}
+
+.leaflet-container {
+  border-radius: 1rem;
+  z-index: 1;
+}
