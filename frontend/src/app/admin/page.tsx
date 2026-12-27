@@ -10,19 +10,23 @@ import { Countdown } from "@/components/Countdown";
 
 interface AdminLive {
   kpis: {
+    total_batches: number;
     open_batches: number;
     pending_requests: number;
     awaiting_confirmation: number;
+    active_allocations: number;
+    completed_allocations: number;
     total_meals_listed: number;
+    total_meals_allocated: number;
     total_meals_collected: number;
     utilization_pct: number;
     fairness_disparity_g: number;
-    issues_reported: number;
+    reported_issues_count: number;
   };
   batches: {
     id: number;
     title: string;
-    provider_name: string;
+    provider_organization: string;
     dietary_type: string;
     total_quantity: number;
     remaining_quantity: number;
@@ -31,12 +35,12 @@ interface AdminLive {
     request_window_ends_at: string;
     latitude: number;
     longitude: number;
-    requests: { id: number; taker_id: number; taker_name: string; requested_meals: number; urgency_level: string; status: string }[];
-    allocations: { id: number; taker_id: number; taker_name: string; allocated_meals: number; pickup_code: string; status: string; is_manual_override: boolean; priority_score: number; eta_minutes: number }[];
+    requests: { id: number; taker_id: number; taker_organization: string; requested_meals: number; urgency_level: string; status: string }[];
+    allocations: { id: number; taker_id: number; taker_organization: string; allocated_meals: number; pickup_code: string; status: string; is_manual_override: boolean; priority_score: number | null; eta_minutes: number | null }[];
   }[];
   takers: { id: number; organization_name: string; latitude: number; longitude: number; reliability_score: number }[];
   providers: { id: number; organization_name: string; latitude: number; longitude: number; quality_score: number }[];
-  issues: { id: number; allocation_id: number; target_role: string; comment: string }[];
+  reported_issues: { feedback_id: number; allocation_id: number; target_role: string; comment: string | null }[];
 }
 
 interface EngineConfig {
@@ -119,26 +123,41 @@ export default function AdminControlCenter() {
   };
 
   const togglePause = async (batchId: number) => {
-    await apiFetch(`/api/v1/admin/batches/${batchId}/toggle-pause`, { method: "POST" });
-    await load();
+    setErr("");
+    try {
+      await apiFetch(`/api/v1/admin/batches/${batchId}/toggle-pause`, { method: "POST" });
+      await load();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Toggle pause failed");
+    }
   };
 
   const cancelAlloc = async (allocId: number) => {
-    await apiFetch(`/api/v1/admin/allocations/${allocId}/cancel`, {
-      method: "POST",
-      body: JSON.stringify({ reason: "Cancelled manually by admin" }),
-    });
-    setMsg(`Allocation #${allocId} cancelled & meals released.`);
-    await load();
+    setErr("");
+    try {
+      await apiFetch(`/api/v1/admin/allocations/${allocId}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Cancelled manually by admin" }),
+      });
+      setMsg(`Allocation #${allocId} cancelled & meals released.`);
+      await load();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Cancel allocation failed");
+    }
   };
 
   const reassignAlloc = async (allocId: number, newTakerId: number) => {
-    await apiFetch(`/api/v1/admin/allocations/${allocId}/override`, {
-      method: "PATCH",
-      body: JSON.stringify({ taker_id: newTakerId, reason: "Manual taker reassignment by admin" }),
-    });
-    setMsg(`Allocation #${allocId} reassigned.`);
-    await load();
+    setErr("");
+    try {
+      await apiFetch(`/api/v1/admin/allocations/${allocId}/override`, {
+        method: "PATCH",
+        body: JSON.stringify({ taker_id: newTakerId, reason: "Manual taker reassignment by admin" }),
+      });
+      setMsg(`Allocation #${allocId} reassigned.`);
+      await load();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Reassignment failed");
+    }
   };
 
   const markers: MapMarker[] = useMemo(() => {
@@ -196,7 +215,7 @@ export default function AdminControlCenter() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h3 className="font-serif text-xl font-semibold">#{b.id} {b.title}</h3>
-                    <p className="text-xs text-muted">{b.provider_name} · {b.remaining_quantity}/{b.total_quantity} meals left · {b.requests.length} requests</p>
+                    <p className="text-xs text-muted">{b.provider_organization} · {b.remaining_quantity}/{b.total_quantity} meals left · {b.requests.length} requests</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {b.status === "open" && <Countdown targetIso={b.request_window_ends_at} />}
@@ -220,10 +239,12 @@ export default function AdminControlCenter() {
                       <div key={a.id} className="rounded-xl border border-stone-200 p-3.5 bg-cream/40 space-y-2">
                         <div className="flex justify-between text-sm">
                           <span className="font-semibold">
-                            {a.taker_name} ({a.allocated_meals} meals)
+                            {a.taker_organization} ({a.allocated_meals} meals)
                             {a.is_manual_override && <span className="ml-1.5 text-[10px] font-mono text-terracotta">OVERRIDE</span>}
                           </span>
-                          <span className="font-mono text-xs text-forest">Score {a.priority_score.toFixed(1)}</span>
+                          <span className="font-mono text-xs text-forest">
+                            {a.priority_score != null ? `Score ${a.priority_score.toFixed(1)}` : "Manual"}
+                          </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span className="capitalize px-2 py-0.5 rounded bg-white border border-stone-200">{a.status.replaceAll("_", " ")}</span>
