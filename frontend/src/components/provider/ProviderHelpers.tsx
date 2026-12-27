@@ -40,8 +40,6 @@ export function BatchStatusPill({ status }: { status: string }) {
     collected: "bg-[#E8E7BD] text-[#4C5320] border-[#CBCB93]",
     confirmed: "bg-[#E8E7BD] text-[#4C5320] border-[#CBCB93]",
     awaiting_confirmation: "bg-[#F9DFB0] text-[#8A4F1C] border-[#E7C07D]",
-    on_the_way: "bg-[#FBE2B4] text-[#8A4F1C] border-[#E7C07D]",
-    arrived: "bg-[#E8E7BD] text-[#4C5320] border-[#CBCB93]",
     expired: "bg-[#FBE1D4] text-[#9B3B1B] border-[#E6B39A]",
     cancelled: "bg-[#F3E8CE] text-[#7A6B50] border-[#DFCFAD]",
     no_show: "bg-[#FBE1D4] text-[#9B3B1B] border-[#E6B39A]",
@@ -52,7 +50,6 @@ export function BatchStatusPill({ status }: { status: string }) {
     open: "Requests Open",
     partially_allocated: "Partially Allocated",
     awaiting_confirmation: "Awaiting Confirmation",
-    on_the_way: "On the Way",
     no_show: "No-show",
   };
   return (

@@ -63,7 +63,12 @@ export default function AllocationsAndPickupsPage() {
     if (!otpTarget) return;
     setErr("");
     try {
-      const res = await apiFetch<{ partial: boolean; collected_meals: number }>(
+      const res = await apiFetch<{
+        status: string;
+        allocation_status: string;
+        remaining_quantity: number;
+        message: string;
+      }>(
         `/api/v1/provider/allocations/${otpTarget.id}/handover`,
         {
           method: "POST",
@@ -73,11 +78,7 @@ export default function AllocationsAndPickupsPage() {
           }),
         }
       );
-      setMsg(
-        res.partial
-          ? `Partial handover verified (${res.collected_meals} meals).`
-          : `Handover completed and verified (${res.collected_meals} meals).`
-      );
+      setMsg(res.message || `Handover verified (${actualMeals} meals).`);
       setOtpTarget(null);
       setOtp("");
       await load();

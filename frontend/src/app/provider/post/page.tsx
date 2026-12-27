@@ -4,10 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clock, ImagePlus, ShieldCheck, Sparkles } from "lucide-react";
 import { API_BASE, apiFetch, TOKEN_KEY } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { resolveMediaUrl } from "@/components/provider/ProviderHelpers";
 
 export default function PostSurplusFoodPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("cooked_meals");
   const [dietary, setDietary] = useState("veg");
@@ -54,6 +56,11 @@ export default function PostSurplusFoodPage() {
     }
     setBusy(true);
     try {
+      const profile = user?.provider_profile;
+      const now = new Date();
+      const hours = Math.max(0.5, Number(pickupHours) || 3);
+      const pickupEnd = new Date(now.getTime() + hours * 60 * 60 * 1000);
+
       await apiFetch("/api/v1/provider/batches", {
         method: "POST",
         body: JSON.stringify({
@@ -61,9 +68,13 @@ export default function PostSurplusFoodPage() {
           category,
           dietary_type: dietary,
           total_quantity: Number(quantity) || 1,
-          pickup_hours: Number(pickupHours) || 3,
-          description,
-          handling_notes: handling,
+          prepared_at: now.toISOString(),
+          pickup_end: pickupEnd.toISOString(),
+          pickup_address: profile?.address || "Bengaluru",
+          latitude: profile?.latitude ?? 12.9716,
+          longitude: profile?.longitude ?? 77.5946,
+          description: description || null,
+          handling_notes: handling || null,
           photo_url: photoUrl || null,
           safety_confirmed: safetyOk,
           save_as_draft: saveAsDraft,
